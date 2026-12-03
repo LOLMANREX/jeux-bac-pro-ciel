@@ -5,6 +5,7 @@ import { getCatalogItem, getStationTeleportInMap, getZoneAtPositionInMap } from 
 import {
   ASCENSION_SPECIALTIES,
   isCreatorLouis,
+  isLouisOmniscientSkinId,
   renderSkinPreviewSvg,
   resolveAscensionSpecialty
 } from '../world/AvatarBuilder.js';
@@ -146,6 +147,8 @@ export class HudManager {
     this.creatorCelebrateBtn = document.getElementById('btn-creator-celebrate');
     this.creatorAuraBtn = document.getElementById('btn-creator-aura');
     this.creatorAuraStateEl = document.getElementById('creator-aura-state');
+    this.creatorOmniscientBtn = document.getElementById('btn-creator-omniscient');
+    this.creatorOmniscientStateEl = document.getElementById('creator-omniscient-state');
 
     this.celebrationBannerEl = document.getElementById('world-celebration-banner');
     this.celebrationTextEl = document.getElementById('world-celebration-text');
@@ -639,6 +642,16 @@ export class HudManager {
       sfx.click();
       const next = !Boolean(this.gameState.skin?.creatorAura);
       this.handlers.onToggleCreatorAura?.(next);
+      this.syncCreatorUi();
+    });
+
+    this.creatorOmniscientBtn?.addEventListener('click', () => {
+      sfx.click();
+      const active = Boolean(
+        this.gameState.skin?.omniscientSkin ||
+          isLouisOmniscientSkinId(this.gameState.skin?.divineSpecialty)
+      );
+      this.handlers.onToggleCreatorOmniscient?.(!active);
       this.syncCreatorUi();
     });
 
@@ -1578,6 +1591,16 @@ export class HudManager {
     }
     if (this.creatorAuraBtn) {
       this.creatorAuraBtn.classList.toggle('active', auraOn);
+    }
+    const omniOn = Boolean(
+      this.gameState.skin?.omniscientSkin ||
+        isLouisOmniscientSkinId(this.gameState.skin?.divineSpecialty)
+    );
+    if (this.creatorOmniscientStateEl) {
+      this.creatorOmniscientStateEl.textContent = omniOn ? 'ON' : 'OFF';
+    }
+    if (this.creatorOmniscientBtn) {
+      this.creatorOmniscientBtn.classList.toggle('active', omniOn);
     }
   }
 

@@ -1,7 +1,7 @@
 export const APP_VERSION =
   typeof __APP_VERSION__ !== 'undefined'
     ? __APP_VERSION__
-    : 'v4.48 - Salle & TP Domotique 3D (Portes Ouvertes)';
+    : 'v4.49 - Skin Exclusif Louis : Entité Omnisciente du BAC PRO CIEL';
 
 export const BUILD_TIME_ISO =
   typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : new Date().toISOString();
@@ -20,9 +20,26 @@ export function formatBuildTime(iso = BUILD_TIME_ISO) {
 
 export const CHANGELOG_RELEASES = [
   {
+    version: 'v4.49 — Skin Exclusif Louis : Entité Omnisciente du BAC PRO CIEL',
+    date: '03/12/2026',
+    tag: 'DERNIÈRE MÀJ',
+    items: [
+      {
+        badge: 'ENTITÉ OMNISCIENTE 3D',
+        title: 'Armure d’Obsidienne & Or Solaire, 6 Ailes Séraphiques & Roue Ophanim',
+        desc: 'Nouveau skin exclusif sculpté en 3D pour Louis : armure obsidienne-or avec Œil Central de l’Omniscience, manteau astral à 5 pans animés, masque et diadème céleste avec Troisième Œil, grande roue Ophanim aux 8 yeux de télémétrie CIEL, 6 ailes séraphiques de fibre/circuits, les 5 reliques orbitales des pôles BAC PRO CIEL, sanctuaire sacré au sol, 28 particules d’omniscience et gantelets VR dédiés.'
+      },
+      {
+        badge: 'EXCLUSIVITÉ & MULTIJOUEUR',
+        title: 'Casier 3D, Menu Pouvoir Créateur, Protection Anti-Spoof & Badge 👁️OMNI',
+        desc: 'Débloqué exclusivement pour Louis côté client et serveur (sans aucune altération de sa tenue standard par défaut), équipable depuis le Casier 3D, la personnalisation rapide, la VR et le menu Pouvoir Créateur, avec blocage strict côté serveur/WebSocket pour tout autre pseudo et synchronisation temps réel en classe.'
+      }
+    ]
+  },
+  {
     version: 'v4.48 — Salle & TP Domotique 3D (Portes Ouvertes)',
     date: '27/11/2026',
-    tag: 'DERNIÈRE MÀJ',
+    tag: 'HISTORIQUE',
     items: [
       {
         badge: 'SALLE DOMOTIQUE JPO',

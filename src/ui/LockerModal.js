@@ -10,13 +10,18 @@ import {
 } from '../core/battlePassSkins.js';
 import {
   applyBattlePassSkin,
+  applyLouisOmniscientSkin,
   applySessionDivineSkin,
   applyShopSkin,
   ASCENSION_SPECIALTIES,
   buildStudentAvatarMesh,
   DEFAULT_SKIN,
   disposeObject3D,
+  isCreatorLouis,
+  isLouisOmniscientSkinId,
   isUltimateSecretSkinId,
+  LOUIS_OMNISCIENT_SKIN,
+  LOUIS_OMNISCIENT_SKIN_ID,
   ULTIMATE_SECRET_SKIN,
   ULTIMATE_SECRET_SKIN_ID
 } from '../world/AvatarBuilder.js';
@@ -186,6 +191,12 @@ export function buildLockerViewModel(gameState = {}, options = {}) {
       : []),
     ...(isYanfufuUsername(username) ? [YANFUFU_VIP_TIER] : [])
   ]);
+  const omniscientUnlocked = Boolean(
+    gameState.omniscientSkinUnlocked ||
+      gameState.account?.omniscientSkinUnlocked ||
+      gameState.profile?.omniscientSkinUnlocked ||
+      isCreatorLouis(username)
+  );
   const secretUnlocked = Boolean(
     gameState.secretSkinUnlocked ||
       gameState.account?.secretSkinUnlocked ||
@@ -194,16 +205,45 @@ export function buildLockerViewModel(gameState = {}, options = {}) {
         ASCENSION_SPECIALTIES.every((spec) => unlockedDivineSet.has(spec.id)))
   );
 
-  const isSecretActive = Boolean(
-    secretUnlocked && (skin.secretSkin || isUltimateSecretSkinId(skin.divineSpecialty))
+  const isOmniscientActive = Boolean(
+    omniscientUnlocked && (skin.omniscientSkin || isLouisOmniscientSkinId(skin.divineSpecialty))
   );
-  const activeDivine = isSecretActive ? ULTIMATE_SECRET_SKIN_ID : skin.divineSpecialty || null;
+  const isSecretActive = Boolean(
+    !isOmniscientActive &&
+      secretUnlocked &&
+      (skin.secretSkin || isUltimateSecretSkinId(skin.divineSpecialty))
+  );
+  const activeDivine = isOmniscientActive
+    ? LOUIS_OMNISCIENT_SKIN_ID
+    : isSecretActive
+      ? ULTIMATE_SECRET_SKIN_ID
+      : skin.divineSpecialty || null;
   const rawBpSpec = !activeDivine
     ? getBattlePassTierSpec(skin.battlePassTier ?? gameState.selectedSkin)
     : null;
   const activeBpTier =
     rawBpSpec && unlockedBpTiers.includes(rawBpSpec.tier) ? rawBpSpec.tier : null;
   const standardActive = !activeDivine && !activeBpTier && !equippedSkin;
+
+  const omniscientSkinItems = omniscientUnlocked
+    ? [
+        {
+          id: LOUIS_OMNISCIENT_SKIN_ID,
+          category: 'skins',
+          source: 'omniscient',
+          name: 'Entité Omnisciente CIEL',
+          icon: LOUIS_OMNISCIENT_SKIN.icon,
+          rarity: 'legendary',
+          rarityMeta: getRarityMeta('legendary'),
+          description:
+            'Skin Exclusif Créateur réservé à Louis : armure d’obsidienne astrale, 6 ailes séraphiques, roue Ophanim aux 8 yeux de télémétrie et les 5 reliques orbitales du BAC PRO CIEL.',
+          owned: true,
+          equipped: isOmniscientActive,
+          price: 0,
+          shopCategory: null
+        }
+      ]
+    : [];
 
   const skinItems = [
     {
@@ -220,6 +260,7 @@ export function buildLockerViewModel(gameState = {}, options = {}) {
       price: 0,
       shopCategory: null
     },
+    ...omniscientSkinItems,
     ...SHOP_SKINS.map((item) => ({
       ...item,
       source: 'shop',
@@ -508,7 +549,9 @@ export class LockerPreview3D {
 
     if (previewItem) {
       if (previewItem.category === 'skins') {
-        if (previewItem.source === 'shop') {
+        if (previewItem.source === 'omniscient') {
+          effectiveSkin = applyLouisOmniscientSkin(effectiveSkin);
+        } else if (previewItem.source === 'shop') {
           effectiveSkin = applyShopSkin(effectiveSkin, previewItem.id);
         } else if (previewItem.source === 'divine' || previewItem.source === 'secret') {
           effectiveSkin = applySessionDivineSkin(effectiveSkin, previewItem.id);
@@ -518,6 +561,7 @@ export class LockerPreview3D {
           delete effectiveSkin.shopSkinId;
           delete effectiveSkin.divineSpecialty;
           delete effectiveSkin.secretSkin;
+          delete effectiveSkin.omniscientSkin;
           delete effectiveSkin.battlePassTier;
           delete effectiveSkin.showcase;
         }
@@ -817,7 +861,12 @@ export class LockerModal {
         const res = await this.onEquipShopItem?.({ id: 'standard', category: 'skins' }, false);
         this.onEquipDivineSkin?.(null);
         this.setFeedback(res?.ok === false ? res.error : '✅ Tenue Standard équipée.', res?.ok === false ? 'error' : 'success');
-      } else if (item.source === 'divine' || item.source === 'battlepass' || item.source === 'secret') {
+      } else if (
+        item.source === 'omniscient' ||
+        item.source === 'divine' ||
+        item.source === 'battlepass' ||
+        item.source === 'secret'
+      ) {
         this.onEquipDivineSkin?.(equip ? item.id : null);
         this.setFeedback(
           equip ? `✨ ${item.name} équipé !` : '↩️ Retour à la Tenue Standard.',

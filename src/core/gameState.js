@@ -1,10 +1,14 @@
 import {
   DEFAULT_SKIN,
   normalizeSkin,
+  applyLouisOmniscientSkin,
   applySessionDivineSkin,
   applyBattlePassSkin,
   applyShopSkin,
   ASCENSION_SPECIALTIES,
+  isCreatorLouis,
+  isLouisOmniscientSkinId,
+  LOUIS_OMNISCIENT_SKIN_ID,
   resolveAscensionSpecialty,
   ULTIMATE_SECRET_SKIN_ID,
   isUltimateSecretSkinId
@@ -279,6 +283,7 @@ export class GameState {
       introSeen: false,
       unlockedDivineSkins: [],
       secretSkinUnlocked: false,
+      omniscientSkinUnlocked: false,
       unlockedBattlePassTiers: [],
       vipChambreAccess: false,
       prestigeCount: 0,
@@ -308,6 +313,7 @@ export class GameState {
     this.introSeen = false;
     this.unlockedDivineSkins = [];
     this.secretSkinUnlocked = false;
+    this.omniscientSkinUnlocked = false;
     this.unlockedBattlePassTiers = [];
     this.vipChambreAccess = false;
     this.prestigeCount = 0;
@@ -354,6 +360,7 @@ export class GameState {
       const loaded = rawSkin ? normalizeSkin({ ...DEFAULT_SKIN, ...rawSkin }) : { ...DEFAULT_SKIN };
       delete loaded.divineSpecialty;
       delete loaded.secretSkin;
+      delete loaded.omniscientSkin;
       delete loaded.battlePassTier;
       delete loaded.showcase;
       this.skin = loaded;
@@ -400,6 +407,11 @@ export class GameState {
     return Boolean(this.vipChambreAccess) || hasVipChambreAccess(this.unlockedBattlePassTiers, username);
   }
 
+  hasOmniscientSkinAccess() {
+    const username = this.account?.username || this.profile?.name || '';
+    return Boolean(this.omniscientSkinUnlocked) || isCreatorLouis(username);
+  }
+
   subscribe(fn) {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
@@ -436,6 +448,7 @@ export class GameState {
     const unlocked = filterValidDivineIds(account.unlockedDivineSkins);
     this.unlockedDivineSkins = unlocked;
     this.secretSkinUnlocked = hasAllDivineSpecialties(unlocked);
+    this.omniscientSkinUnlocked = Boolean(account.omniscientSkinUnlocked) || isCreatorLouis(account.username);
     const bpTiers = normalizeBattlePassTierList([
       ...(Array.isArray(account.unlockedBattlePassTiers) ? account.unlockedBattlePassTiers : []),
       ...(Array.isArray(profile?.unlockedBattlePassTiers) ? profile.unlockedBattlePassTiers : []),
@@ -495,12 +508,19 @@ export class GameState {
       account.equippedSkin ||
       customSkin.divineSpecialty ||
       (customSkin.battlePassTier ? `bp_tier_${customSkin.battlePassTier}` : customSkin.shopSkinId || 'standard');
+    const wantOmniscient =
+      Boolean(customSkin.omniscientSkin) || isLouisOmniscientSkinId(rawSel);
     const wantSecret =
-      Boolean(customSkin.secretSkin) || isUltimateSecretSkinId(rawSel);
-    const matchedSel = wantSecret ? null : matchDivineSpecialtyId(rawSel);
-    const matchedBp = !wantSecret && !matchedSel ? getBattlePassTierSpec(rawSel) : null;
-    const matchedShop = !wantSecret && !matchedSel && !matchedBp ? getShopSkinById(rawSel) : null;
-    if (wantSecret && this.secretSkinUnlocked) {
+      !wantOmniscient && (Boolean(customSkin.secretSkin) || isUltimateSecretSkinId(rawSel));
+    const matchedSel = wantOmniscient || wantSecret ? null : matchDivineSpecialtyId(rawSel);
+    const matchedBp = !wantOmniscient && !wantSecret && !matchedSel ? getBattlePassTierSpec(rawSel) : null;
+    const matchedShop =
+      !wantOmniscient && !wantSecret && !matchedSel && !matchedBp ? getShopSkinById(rawSel) : null;
+    if (wantOmniscient && this.hasOmniscientSkinAccess()) {
+      this.selectedSkin = LOUIS_OMNISCIENT_SKIN_ID;
+      this.equippedSkin = null;
+      this.skin = applyLouisOmniscientSkin(customSkin);
+    } else if (wantSecret && this.secretSkinUnlocked) {
       this.selectedSkin = ULTIMATE_SECRET_SKIN_ID;
       this.equippedSkin = null;
       this.skin = applySessionDivineSkin(customSkin, ULTIMATE_SECRET_SKIN_ID);
@@ -523,6 +543,7 @@ export class GameState {
       const plainSkin = { ...customSkin };
       delete plainSkin.divineSpecialty;
       delete plainSkin.secretSkin;
+      delete plainSkin.omniscientSkin;
       delete plainSkin.battlePassTier;
       delete plainSkin.showcase;
       delete plainSkin.shopSkinId;
@@ -556,6 +577,7 @@ export class GameState {
       introSeen: this.introSeen,
       unlockedDivineSkins: [...this.unlockedDivineSkins],
       secretSkinUnlocked: this.secretSkinUnlocked,
+      omniscientSkinUnlocked: this.omniscientSkinUnlocked,
       unlockedBattlePassTiers: [...this.unlockedBattlePassTiers],
       vipChambreAccess: this.vipChambreAccess,
       prestigeCount: this.prestigeCount,
@@ -584,6 +606,7 @@ export class GameState {
     this.introSeen = false;
     this.unlockedDivineSkins = [];
     this.secretSkinUnlocked = false;
+    this.omniscientSkinUnlocked = false;
     this.unlockedBattlePassTiers = [];
     this.vipChambreAccess = false;
     this.prestigeCount = 0;
@@ -609,6 +632,7 @@ export class GameState {
       introSeen: false,
       unlockedDivineSkins: [],
       secretSkinUnlocked: false,
+      omniscientSkinUnlocked: false,
       unlockedBattlePassTiers: [],
       vipChambreAccess: false,
       prestigeCount: 0,
@@ -693,11 +717,29 @@ export class GameState {
 
   equipDivineSkin(specialtyOrStandard) {
     const bpSpec = getBattlePassTierSpec(specialtyOrStandard);
-    if (isUltimateSecretSkinId(specialtyOrStandard)) {
+    if (isLouisOmniscientSkinId(specialtyOrStandard)) {
+      if (!this.hasOmniscientSkinAccess()) {
+        const nextSkin = { ...this.skin };
+        delete nextSkin.divineSpecialty;
+        delete nextSkin.secretSkin;
+        delete nextSkin.omniscientSkin;
+        delete nextSkin.battlePassTier;
+        delete nextSkin.showcase;
+        delete nextSkin.shopSkinId;
+        this.skin = nextSkin;
+        this.selectedSkin = 'standard';
+        this.equippedSkin = null;
+      } else {
+        this.selectedSkin = LOUIS_OMNISCIENT_SKIN_ID;
+        this.equippedSkin = null;
+        this.skin = applyLouisOmniscientSkin(this.skin);
+      }
+    } else if (isUltimateSecretSkinId(specialtyOrStandard)) {
       if (!this.secretSkinUnlocked) {
         const nextSkin = { ...this.skin };
         delete nextSkin.divineSpecialty;
         delete nextSkin.secretSkin;
+        delete nextSkin.omniscientSkin;
         delete nextSkin.battlePassTier;
         delete nextSkin.showcase;
         delete nextSkin.shopSkinId;
@@ -714,6 +756,7 @@ export class GameState {
         const nextSkin = { ...this.skin };
         delete nextSkin.divineSpecialty;
         delete nextSkin.secretSkin;
+        delete nextSkin.omniscientSkin;
         delete nextSkin.battlePassTier;
         delete nextSkin.showcase;
         delete nextSkin.shopSkinId;
@@ -735,6 +778,7 @@ export class GameState {
         const nextSkin = { ...this.skin };
         delete nextSkin.divineSpecialty;
         delete nextSkin.secretSkin;
+        delete nextSkin.omniscientSkin;
         delete nextSkin.battlePassTier;
         delete nextSkin.showcase;
         delete nextSkin.shopSkinId;
@@ -756,6 +800,7 @@ export class GameState {
       equippedSkin: this.equippedSkin,
       unlockedDivineSkins: [...this.unlockedDivineSkins],
       secretSkinUnlocked: this.secretSkinUnlocked,
+      omniscientSkinUnlocked: this.hasOmniscientSkinAccess(),
       unlockedBattlePassTiers: [...this.unlockedBattlePassTiers],
       vipChambreAccess: this.vipChambreAccess
     };
@@ -767,6 +812,7 @@ export class GameState {
         avatarCustomization: { ...this.skin },
         unlockedDivineSkins: [...this.unlockedDivineSkins],
         secretSkinUnlocked: this.secretSkinUnlocked,
+        omniscientSkinUnlocked: this.hasOmniscientSkinAccess(),
         unlockedBattlePassTiers: [...this.unlockedBattlePassTiers],
         vipChambreAccess: this.vipChambreAccess
       };
@@ -844,6 +890,8 @@ export class GameState {
       this.secretSkinUnlocked = hasAllDivineSpecialties(this.unlockedDivineSkins);
     }
     const targetName = profile.name || this.account?.username || this.profile?.name || '';
+    this.omniscientSkinUnlocked =
+      Boolean(profile.omniscientSkinUnlocked) || isCreatorLouis(targetName);
     if (Array.isArray(profile.unlockedBattlePassTiers)) {
       this.unlockedBattlePassTiers = normalizeBattlePassTierList([
         ...profile.unlockedBattlePassTiers,
@@ -882,7 +930,9 @@ export class GameState {
           : null;
     }
     if (profile.selectedSkin) {
-      if (isUltimateSecretSkinId(profile.selectedSkin)) {
+      if (isLouisOmniscientSkinId(profile.selectedSkin)) {
+        this.selectedSkin = this.hasOmniscientSkinAccess() ? LOUIS_OMNISCIENT_SKIN_ID : 'standard';
+      } else if (isUltimateSecretSkinId(profile.selectedSkin)) {
         this.selectedSkin = this.secretSkinUnlocked ? ULTIMATE_SECRET_SKIN_ID : 'standard';
       } else {
         const bpSpec = getBattlePassTierSpec(profile.selectedSkin);
@@ -902,6 +952,7 @@ export class GameState {
       if (!profile.skin.divineSpecialty && profile.selectedSkin === 'standard') {
         delete merged.divineSpecialty;
         delete merged.secretSkin;
+        delete merged.omniscientSkin;
       }
       if (!profile.skin.battlePassTier && profile.selectedSkin === 'standard') {
         delete merged.battlePassTier;
@@ -909,6 +960,9 @@ export class GameState {
       }
       if (!profile.skin.shopSkinId && profile.selectedSkin === 'standard') {
         delete merged.shopSkinId;
+      }
+      if (!profile.skin.omniscientSkin && !isLouisOmniscientSkinId(profile.skin.divineSpecialty)) {
+        delete merged.omniscientSkin;
       }
       if (!profile.skin.secretSkin && !isUltimateSecretSkinId(profile.skin.divineSpecialty)) {
         delete merged.secretSkin;
@@ -921,7 +975,18 @@ export class GameState {
       }
       const nextSkin = normalizeSkin(merged);
       const bpSpecSkin = getBattlePassTierSpec(nextSkin.battlePassTier);
-      if (nextSkin.secretSkin || isUltimateSecretSkinId(nextSkin.divineSpecialty)) {
+      if (nextSkin.omniscientSkin || isLouisOmniscientSkinId(nextSkin.divineSpecialty)) {
+        delete nextSkin.secretSkin;
+        delete nextSkin.battlePassTier;
+        delete nextSkin.showcase;
+        delete nextSkin.shopSkinId;
+        if (!this.hasOmniscientSkinAccess()) {
+          delete nextSkin.divineSpecialty;
+          delete nextSkin.omniscientSkin;
+          this.selectedSkin = 'standard';
+        }
+      } else if (nextSkin.secretSkin || isUltimateSecretSkinId(nextSkin.divineSpecialty)) {
+        delete nextSkin.omniscientSkin;
         delete nextSkin.battlePassTier;
         delete nextSkin.showcase;
         delete nextSkin.shopSkinId;
@@ -931,6 +996,7 @@ export class GameState {
           this.selectedSkin = 'standard';
         }
       } else if (nextSkin.divineSpecialty) {
+        delete nextSkin.omniscientSkin;
         delete nextSkin.battlePassTier;
         delete nextSkin.showcase;
         delete nextSkin.shopSkinId;
@@ -940,6 +1006,7 @@ export class GameState {
           this.selectedSkin = 'standard';
         }
       } else if (bpSpecSkin) {
+        delete nextSkin.omniscientSkin;
         delete nextSkin.shopSkinId;
         if (!this.unlockedBattlePassTiers.includes(bpSpecSkin.tier)) {
           delete nextSkin.battlePassTier;
@@ -949,6 +1016,7 @@ export class GameState {
           this.selectedSkin = bpSpecSkin.id;
         }
       } else if (nextSkin.shopSkinId) {
+        delete nextSkin.omniscientSkin;
         if (!this.ownedItems.includes(nextSkin.shopSkinId)) {
           delete nextSkin.shopSkinId;
           this.equippedSkin = null;
@@ -988,6 +1056,7 @@ export class GameState {
       arcadeHighScores: { ...this.arcadeHighScores },
       unlockedDivineSkins: [...this.unlockedDivineSkins],
       secretSkinUnlocked: this.secretSkinUnlocked,
+      omniscientSkinUnlocked: this.hasOmniscientSkinAccess(),
       unlockedBattlePassTiers: [...this.unlockedBattlePassTiers],
       vipChambreAccess: this.vipChambreAccess,
       prestigeCount: this.prestigeCount,
@@ -1009,6 +1078,7 @@ export class GameState {
         arcadeHighScores: { ...this.arcadeHighScores },
         unlockedDivineSkins: [...this.unlockedDivineSkins],
         secretSkinUnlocked: this.secretSkinUnlocked,
+        omniscientSkinUnlocked: this.hasOmniscientSkinAccess(),
         unlockedBattlePassTiers: [...this.unlockedBattlePassTiers],
         vipChambreAccess: this.vipChambreAccess,
         prestigeCount: this.prestigeCount,
@@ -1027,6 +1097,9 @@ export class GameState {
     if (skin && !('secretSkin' in skin) && this.skin?.secretSkin) {
       merged.secretSkin = this.skin.secretSkin;
     }
+    if (skin && !('omniscientSkin' in skin) && this.skin?.omniscientSkin) {
+      merged.omniscientSkin = this.skin.omniscientSkin;
+    }
     if (skin && !('battlePassTier' in skin) && this.skin?.battlePassTier) {
       merged.battlePassTier = this.skin.battlePassTier;
       if (this.skin?.showcase) merged.showcase = this.skin.showcase;
@@ -1043,17 +1116,29 @@ export class GameState {
     if (skin && skin.divineSpecialty === null) {
       delete merged.divineSpecialty;
       delete merged.secretSkin;
+      delete merged.omniscientSkin;
       if (!merged.battlePassTier && !merged.shopSkinId) this.selectedSkin = 'standard';
+    }
+    if (skin && skin.omniscientSkin === null) {
+      delete merged.omniscientSkin;
+      if (isLouisOmniscientSkinId(merged.divineSpecialty)) delete merged.divineSpecialty;
+      if (!merged.divineSpecialty && !merged.secretSkin && !merged.battlePassTier && !merged.shopSkinId) {
+        this.selectedSkin = 'standard';
+      }
     }
     if (skin && skin.battlePassTier === null) {
       delete merged.battlePassTier;
       delete merged.showcase;
-      if (!merged.divineSpecialty && !merged.secretSkin && !merged.shopSkinId) this.selectedSkin = 'standard';
+      if (!merged.divineSpecialty && !merged.secretSkin && !merged.omniscientSkin && !merged.shopSkinId) {
+        this.selectedSkin = 'standard';
+      }
     }
     if (skin && skin.shopSkinId === null) {
       delete merged.shopSkinId;
       this.equippedSkin = null;
-      if (!merged.divineSpecialty && !merged.secretSkin && !merged.battlePassTier) this.selectedSkin = 'standard';
+      if (!merged.divineSpecialty && !merged.secretSkin && !merged.omniscientSkin && !merged.battlePassTier) {
+        this.selectedSkin = 'standard';
+      }
     }
     if (skin && skin.equippedPet === null) {
       delete merged.equippedPet;
@@ -1063,7 +1148,21 @@ export class GameState {
       delete merged.equippedTrail;
       this.equippedTrail = null;
     }
-    if (merged.secretSkin || isUltimateSecretSkinId(merged.divineSpecialty)) {
+    if (merged.omniscientSkin || isLouisOmniscientSkinId(merged.divineSpecialty)) {
+      delete merged.secretSkin;
+      delete merged.battlePassTier;
+      delete merged.showcase;
+      delete merged.shopSkinId;
+      this.equippedSkin = null;
+      if (this.hasOmniscientSkinAccess()) {
+        this.selectedSkin = LOUIS_OMNISCIENT_SKIN_ID;
+      } else {
+        delete merged.divineSpecialty;
+        delete merged.omniscientSkin;
+        this.selectedSkin = 'standard';
+      }
+    } else if (merged.secretSkin || isUltimateSecretSkinId(merged.divineSpecialty)) {
+      delete merged.omniscientSkin;
       delete merged.battlePassTier;
       delete merged.showcase;
       delete merged.shopSkinId;
@@ -1076,12 +1175,14 @@ export class GameState {
         this.selectedSkin = 'standard';
       }
     } else if (merged.divineSpecialty) {
+      delete merged.omniscientSkin;
       delete merged.battlePassTier;
       delete merged.showcase;
       delete merged.shopSkinId;
       this.equippedSkin = null;
       this.selectedSkin = merged.divineSpecialty;
     } else if (merged.battlePassTier) {
+      delete merged.omniscientSkin;
       delete merged.shopSkinId;
       this.equippedSkin = null;
       const bpSpec = getBattlePassTierSpec(merged.battlePassTier);

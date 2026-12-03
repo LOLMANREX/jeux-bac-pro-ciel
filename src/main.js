@@ -62,6 +62,8 @@ import {
   DEFAULT_SKIN,
   disposeObject3D,
   isCreatorLouis,
+  isLouisOmniscientSkinId,
+  LOUIS_OMNISCIENT_SKIN_ID,
   resolveAscensionSpecialty,
   ULTIMATE_SECRET_SKIN_ID,
   updateVoiceIndicatorSprite
@@ -279,11 +281,22 @@ function syncLocalPet(rawPetId) {
 }
 
 function getSelectedSkinIdFromSkin(skin = gameState.skin) {
+  if (skin?.omniscientSkin || isLouisOmniscientSkinId(skin?.divineSpecialty)) {
+    return LOUIS_OMNISCIENT_SKIN_ID;
+  }
   if (skin?.secretSkin) return ULTIMATE_SECRET_SKIN_ID;
   if (skin?.divineSpecialty) return skin.divineSpecialty;
   if (skin?.battlePassTier) return getBattlePassSkinId(skin.battlePassTier);
   if (skin?.shopSkinId) return skin.shopSkinId;
   return 'standard';
+}
+
+function resolveSessionDivineFromSkin(skin = gameState.skin) {
+  if (skin?.omniscientSkin || isLouisOmniscientSkinId(skin?.divineSpecialty)) {
+    return LOUIS_OMNISCIENT_SKIN_ID;
+  }
+  if (skin?.secretSkin) return ULTIMATE_SECRET_SKIN_ID;
+  return skin?.divineSpecialty || null;
 }
 
 function getEffectiveSessionSkin(baseSkin = gameState.skin) {
@@ -607,9 +620,7 @@ async function equipShopItemAction(item, equip = true) {
       const nextTrail = equip && itemId && gameState.hasOwnedItem(itemId) ? itemId : null;
       gameState.setSkin({ ...gameState.skin, equippedTrail: nextTrail });
     }
-    sessionDivineSpecialty = gameState.skin?.secretSkin
-      ? ULTIMATE_SECRET_SKIN_ID
-      : gameState.skin?.divineSpecialty || null;
+    sessionDivineSpecialty = resolveSessionDivineFromSkin(gameState.skin);
     rebuildLocalAvatar(gameState.skin);
     network.sendSkinUpdate(gameState.skin);
     hud?._refreshInGameSkinUi?.();
@@ -637,9 +648,7 @@ async function equipShopItemAction(item, equip = true) {
     } else {
       gameState.applyEconomySnapshot(res);
     }
-    sessionDivineSpecialty = gameState.skin?.secretSkin
-      ? ULTIMATE_SECRET_SKIN_ID
-      : gameState.skin?.divineSpecialty || null;
+    sessionDivineSpecialty = resolveSessionDivineFromSkin(gameState.skin);
     rebuildLocalAvatar(gameState.skin);
     network.sendSkinUpdate(gameState.skin);
     hud?._refreshInGameSkinUi?.();
@@ -744,10 +753,23 @@ function buildVrLockerPanelPayload() {
         rebuildLocalAvatar(gameState.skin);
         network.sendSkinUpdate(gameState.skin);
         vrLockerFeedback = { message: '✅ Tenue Standard équipée.', kind: 'success' };
-      } else if (item.source === 'divine' || item.source === 'battlepass' || item.source === 'secret') {
+      } else if (
+        item.source === 'omniscient' ||
+        item.source === 'divine' ||
+        item.source === 'battlepass' ||
+        item.source === 'secret'
+      ) {
         gameState.equipDivineSkin(eq ? item.id : null);
+        sessionDivineSpecialty = resolveSessionDivineFromSkin(gameState.skin);
         rebuildLocalAvatar(gameState.skin);
         network.sendSkinUpdate(gameState.skin);
+        if (gameState.isAuthenticated()) {
+          network.saveAccount({
+            selectedSkin: getSelectedSkinIdFromSkin(gameState.skin),
+            avatarCustomization: gameState.skin,
+            unlockedDivineSkins: gameState.unlockedDivineSkins
+          });
+        }
         vrLockerFeedback = {
           message: eq ? `✨ ${item.name} équipé !` : '↩️ Retour à la Tenue Standard.',
           kind: 'success'
@@ -1033,9 +1055,7 @@ try {
       gameState.equipBattlePassSkin(targetSkin);
       const updatedSkin = gameState.skin;
       const selectedId = getSelectedSkinIdFromSkin(updatedSkin);
-      sessionDivineSpecialty = updatedSkin?.secretSkin
-        ? ULTIMATE_SECRET_SKIN_ID
-        : updatedSkin?.divineSpecialty || null;
+      sessionDivineSpecialty = resolveSessionDivineFromSkin(updatedSkin);
       rebuildLocalAvatar(updatedSkin);
       mainMenu?.renderSkinUi?.();
       mainMenu?.preview?.rebuild?.();
@@ -1109,9 +1129,7 @@ try {
       gameState.equipDivineSkin(specId);
       const skin = gameState.skin;
       const selectedId = getSelectedSkinIdFromSkin(skin);
-      sessionDivineSpecialty = skin?.secretSkin
-        ? ULTIMATE_SECRET_SKIN_ID
-        : skin?.divineSpecialty || null;
+      sessionDivineSpecialty = resolveSessionDivineFromSkin(skin);
       rebuildLocalAvatar(skin);
       battlePassModal?.refresh?.();
       shopModal?.refresh?.();
@@ -1125,9 +1143,7 @@ try {
     },
     onStandardSkinChange: (skin) => {
       const selectedId = getSelectedSkinIdFromSkin(skin);
-      sessionDivineSpecialty = skin?.secretSkin
-        ? ULTIMATE_SECRET_SKIN_ID
-        : skin?.divineSpecialty || null;
+      sessionDivineSpecialty = resolveSessionDivineFromSkin(skin);
       rebuildLocalAvatar(skin);
       battlePassModal?.refresh?.();
       mainMenu?.renderSkinUi?.();
@@ -4467,9 +4483,7 @@ hud = new HudManager(gameState, network, {
   onModalOpen: (isOpen) => setModalActive(isOpen, false, false),
   onSkinChange: (skin) => {
     const selectedId = getSelectedSkinIdFromSkin(skin);
-    sessionDivineSpecialty = skin?.secretSkin
-      ? ULTIMATE_SECRET_SKIN_ID
-      : skin?.divineSpecialty || null;
+    sessionDivineSpecialty = resolveSessionDivineFromSkin(skin);
     rebuildLocalAvatar(skin);
     battlePassModal?.refresh?.();
     network.sendSkinUpdate(skin);
@@ -4590,6 +4604,39 @@ hud = new HudManager(gameState, network, {
       enabled
         ? '👑 Aura Lumineuse Dorée 3D activée et synchronisée en multijoueur !'
         : '👑 Aura Lumineuse Dorée 3D désactivée.'
+    );
+  },
+  onToggleCreatorOmniscient: (enabled) => {
+    if (!isCreatorLouis(gameState.profile.name)) return;
+    gameState.equipDivineSkin(enabled ? LOUIS_OMNISCIENT_SKIN_ID : null);
+    const updatedSkin = gameState.skin;
+    const selectedId = getSelectedSkinIdFromSkin(updatedSkin);
+    sessionDivineSpecialty = resolveSessionDivineFromSkin(updatedSkin);
+    rebuildLocalAvatar(updatedSkin);
+    lockerModal?.refresh?.();
+    battlePassModal?.refresh?.();
+    shopModal?.refresh?.();
+    mainMenu?.renderSkinUi?.();
+    hud?._refreshInGameSkinUi?.();
+    network.sendSkinUpdate(updatedSkin);
+    if (gameState.isAuthenticated()) {
+      network.saveAccount({
+        selectedSkin: selectedId,
+        avatarCustomization: updatedSkin,
+        unlockedDivineSkins: gameState.unlockedDivineSkins
+      });
+    }
+    if (enabled && gameState.cameraMode === 'first' && !vrManager?.isVrActive?.()) {
+      gameState.setCameraMode('third');
+      player.setCameraMode('third');
+      hud?.syncCameraUi?.();
+      touchControls?.syncCameraMode?.('third');
+    }
+    hud?.toast?.(
+      enabled
+        ? '👁️ Entité Omnisciente du BAC PRO CIEL équipée et synchronisée !'
+        : '↩️ Retour à la Tenue Standard.',
+      enabled ? 'success' : 'info'
     );
   },
   onDebugCelebrate: () => {
@@ -4859,9 +4906,7 @@ function returnToMainMenu(isLogout = false) {
   if (isLogout) {
     sessionDivineSpecialty = null;
   } else {
-    sessionDivineSpecialty = gameState.skin?.secretSkin
-      ? ULTIMATE_SECRET_SKIN_ID
-      : gameState.skin?.divineSpecialty || null;
+    sessionDivineSpecialty = resolveSessionDivineFromSkin(gameState.skin);
   }
   hud?.hideIntroCinematic?.();
   hud?.hideSecretSkinAnnouncement?.();
@@ -4939,9 +4984,7 @@ network.on('welcome', (msg) => {
       equippedTrail: null
     });
   }
-  sessionDivineSpecialty = gameState.skin?.secretSkin
-    ? ULTIMATE_SECRET_SKIN_ID
-    : gameState.skin?.divineSpecialty || null;
+  sessionDivineSpecialty = resolveSessionDivineFromSkin(gameState.skin);
   rebuildLocalAvatar(gameState.skin);
   battlePassModal?.refresh?.();
   shopModal?.refresh?.();
@@ -5054,9 +5097,7 @@ network.on('room_switched', (msg) => {
 
 network.on('profile_updated', ({ profile }) => {
   gameState.setProfile(profile);
-  sessionDivineSpecialty = gameState.skin?.secretSkin
-    ? ULTIMATE_SECRET_SKIN_ID
-    : gameState.skin?.divineSpecialty || null;
+  sessionDivineSpecialty = resolveSessionDivineFromSkin(gameState.skin);
   rebuildLocalAvatar(gameState.skin);
   lab.updateStationBadges(profile.grades);
   battlePassModal?.refresh?.();
@@ -7052,9 +7093,7 @@ mainMenu = new MainMenu(gameState, network, {
   onStartGame: (params) => startGameSession(params, false),
   onStartVr: (params) => startGameSession(params, true),
   onAccountRestored: () => {
-    sessionDivineSpecialty = gameState.skin?.secretSkin
-      ? ULTIMATE_SECRET_SKIN_ID
-      : gameState.skin?.divineSpecialty || null;
+    sessionDivineSpecialty = resolveSessionDivineFromSkin(gameState.skin);
     rebuildLocalAvatar(gameState.skin);
     battlePassModal?.refresh?.();
     shopModal?.refresh?.();

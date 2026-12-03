@@ -146,6 +146,44 @@ export const ULTIMATE_SECRET_SKIN = {
   aliases: ['architecte_supreme', 'secret', 'secret_ultime', 'ultimate', 'entite_quantique']
 };
 
+export const LOUIS_OMNISCIENT_SKIN_ID = 'entite_omnisciente_ciel';
+
+export const LOUIS_OMNISCIENT_SKIN = {
+  id: LOUIS_OMNISCIENT_SKIN_ID,
+  label: 'Entité Omnisciente du BAC PRO CIEL',
+  shortLabel: 'Entité Omnisciente',
+  icon: '👁️',
+  primaryColor: '#fde047',
+  secondaryColor: '#38bdf8',
+  tertiaryColor: '#e0f2fe',
+  armorColor: '#040610',
+  pantsColor: '#03050c',
+  emissiveColor: '#fbbf24',
+  crownColor: '#fde047',
+  auraColor: '#38bdf8',
+  isLouisOmniscient: true,
+  exclusiveOwner: 'Louis',
+  aliases: [
+    'entite_omnisciente_ciel',
+    'entite_omnisciente',
+    'louis_omniscient',
+    'omniscient',
+    'omnisciente',
+    'ciel_omniscient'
+  ]
+};
+
+export function isLouisOmniscientSkinId(rawInput) {
+  if (!rawInput) return false;
+  const clean = String(rawInput || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^divine[_:-]/, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return LOUIS_OMNISCIENT_SKIN.aliases.includes(clean);
+}
+
 export function isUltimateSecretSkinId(rawInput) {
   if (!rawInput) return false;
   const clean = String(rawInput || '')
@@ -158,6 +196,7 @@ export function isUltimateSecretSkinId(rawInput) {
 }
 
 export function resolveDivineOrSecretSkin(rawInput) {
+  if (isLouisOmniscientSkinId(rawInput)) return LOUIS_OMNISCIENT_SKIN;
   if (isUltimateSecretSkinId(rawInput)) return ULTIMATE_SECRET_SKIN;
   return resolveAscensionSpecialty(rawInput);
 }
@@ -209,6 +248,7 @@ export function applyShopSkin(baseSkin = {}, shopSkinId = null) {
   };
   delete out.divineSpecialty;
   delete out.secretSkin;
+  delete out.omniscientSkin;
   delete out.battlePassTier;
   delete out.showcase;
   return out;
@@ -227,12 +267,32 @@ export function applyBattlePassSkin(baseSkin = {}, tierOrId = 7) {
   };
   delete out.divineSpecialty;
   delete out.secretSkin;
+  delete out.omniscientSkin;
+  delete out.shopSkinId;
+  return out;
+}
+
+export function applyLouisOmniscientSkin(baseSkin = {}) {
+  const normalized = normalizeSkin(baseSkin);
+  const out = {
+    ...normalized,
+    outfitColor: LOUIS_OMNISCIENT_SKIN.primaryColor,
+    outfitStyle: 'cyber',
+    divineSpecialty: null,
+    omniscientSkin: true
+  };
+  delete out.secretSkin;
+  delete out.battlePassTier;
+  delete out.showcase;
   delete out.shopSkinId;
   return out;
 }
 
 export function applySessionDivineSkin(baseSkin = {}, specialtyInput = 'cyber') {
   const normalized = normalizeSkin(baseSkin);
+  if (isLouisOmniscientSkinId(specialtyInput)) {
+    return applyLouisOmniscientSkin(normalized);
+  }
   if (isUltimateSecretSkinId(specialtyInput)) {
     const out = {
       ...normalized,
@@ -241,6 +301,7 @@ export function applySessionDivineSkin(baseSkin = {}, specialtyInput = 'cyber') 
       divineSpecialty: null,
       secretSkin: true
     };
+    delete out.omniscientSkin;
     delete out.battlePassTier;
     delete out.showcase;
     delete out.shopSkinId;
@@ -260,6 +321,7 @@ export function applySessionDivineSkin(baseSkin = {}, specialtyInput = 'cyber') 
     divineSpecialty: spec.id
   };
   delete out.secretSkin;
+  delete out.omniscientSkin;
   delete out.battlePassTier;
   delete out.showcase;
   delete out.shopSkinId;
@@ -296,7 +358,10 @@ export function normalizeSkin(rawSkin = {}) {
   if (isShopAccessoryId(s.equippedTrail)) {
     out.equippedTrail = s.equippedTrail;
   }
-  if (s.secretSkin || isUltimateSecretSkinId(s.divineSpecialty)) {
+  if (s.omniscientSkin || isLouisOmniscientSkinId(s.divineSpecialty)) {
+    out.divineSpecialty = LOUIS_OMNISCIENT_SKIN_ID;
+    out.omniscientSkin = true;
+  } else if (s.secretSkin || isUltimateSecretSkinId(s.divineSpecialty)) {
     out.divineSpecialty = ULTIMATE_SECRET_SKIN_ID;
     out.secretSkin = true;
   } else if (s.divineSpecialty) {
@@ -429,6 +494,55 @@ function createThemeMaterials(skin, showcase = null) {
       hairMat: new THREE.MeshStandardMaterial({ color: '#1e1b4b', roughness: 0.75 }),
       trimMat: new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.9, roughness: 0.15, emissive: '#f59e0b', emissiveIntensity: 1.55 }),
       trimColor: '#fbbf24'
+    };
+  }
+  if (skin.omniscientSkin || isLouisOmniscientSkinId(skin.divineSpecialty)) {
+    const oSpec = LOUIS_OMNISCIENT_SKIN;
+    return {
+      torsoMat: new THREE.MeshStandardMaterial({
+        color: oSpec.armorColor,
+        metalness: 0.95,
+        roughness: 0.09,
+        emissive: '#1e3a8a',
+        emissiveIntensity: 0.42
+      }),
+      pantsMat: new THREE.MeshStandardMaterial({
+        color: oSpec.pantsColor,
+        metalness: 0.86,
+        roughness: 0.16,
+        emissive: '#0369a1',
+        emissiveIntensity: 0.28
+      }),
+      shoeMat: new THREE.MeshStandardMaterial({
+        color: oSpec.primaryColor,
+        metalness: 0.94,
+        roughness: 0.1,
+        emissive: '#f59e0b',
+        emissiveIntensity: 0.68
+      }),
+      skinMat: new THREE.MeshStandardMaterial({
+        color: '#070b18',
+        metalness: 0.72,
+        roughness: 0.24,
+        emissive: '#0c4a6e',
+        emissiveIntensity: 0.35
+      }),
+      hairMat: new THREE.MeshStandardMaterial({
+        color: oSpec.tertiaryColor,
+        metalness: 0.9,
+        roughness: 0.12,
+        emissive: oSpec.secondaryColor,
+        emissiveIntensity: 0.75
+      }),
+      trimMat: new THREE.MeshStandardMaterial({
+        color: oSpec.primaryColor,
+        metalness: 0.96,
+        roughness: 0.08,
+        emissive: '#f59e0b',
+        emissiveIntensity: 2.25
+      }),
+      trimColor: oSpec.primaryColor,
+      isLouisOmniscient: true
     };
   }
   if (skin.secretSkin || isUltimateSecretSkinId(skin.divineSpecialty)) {
@@ -1152,11 +1266,14 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
   };
   const hasCreatorAura = () => Boolean(creatorAuraGroup.visible);
 
-  let currentSecretActive = Boolean(
-    skin.secretSkin || isUltimateSecretSkinId(skin.divineSpecialty)
+  let currentOmniscientActive = Boolean(
+    skin.omniscientSkin || isLouisOmniscientSkinId(skin.divineSpecialty)
   );
+  let currentSecretActive =
+    !currentOmniscientActive &&
+    Boolean(skin.secretSkin || isUltimateSecretSkinId(skin.divineSpecialty));
   let currentDivineSpec =
-    !currentSecretActive && skin.divineSpecialty
+    !currentOmniscientActive && !currentSecretActive && skin.divineSpecialty
       ? resolveAscensionSpecialty(skin.divineSpecialty)
       : null;
 
@@ -1886,6 +2003,506 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
 
   buildSecretUltimateVisuals(currentSecretActive);
 
+  const omniscientSkinGroup = new THREE.Group();
+  omniscientSkinGroup.name = 'louis-omniscient-skin';
+  group.add(omniscientSkinGroup);
+
+  const omniscientArmorGroup = new THREE.Group();
+  omniscientArmorGroup.name = 'omniscient-astral-armor';
+  omniscientSkinGroup.add(omniscientArmorGroup);
+
+  const omniscientWingsGroup = new THREE.Group();
+  omniscientWingsGroup.name = 'omniscient-seraphic-wings';
+  omniscientSkinGroup.add(omniscientWingsGroup);
+
+  const omniscientWheelGroup = new THREE.Group();
+  omniscientWheelGroup.name = 'omniscient-ophanim-wheel';
+  omniscientSkinGroup.add(omniscientWheelGroup);
+
+  const omniscientRelicsGroup = new THREE.Group();
+  omniscientRelicsGroup.name = 'omniscient-ciel-relics';
+  omniscientSkinGroup.add(omniscientRelicsGroup);
+
+  const omniscientSanctuaryGroup = new THREE.Group();
+  omniscientSanctuaryGroup.name = 'omniscient-floor-sanctuary';
+  omniscientSkinGroup.add(omniscientSanctuaryGroup);
+
+  const omniscientMotesGroup = new THREE.Group();
+  omniscientMotesGroup.name = 'omniscient-data-motes';
+  omniscientSkinGroup.add(omniscientMotesGroup);
+
+  const omniscientMaskGroup = new THREE.Group();
+  omniscientMaskGroup.name = 'omniscient-void-mask';
+  headGroup.add(omniscientMaskGroup);
+
+  const omniscientCrownGroup = new THREE.Group();
+  omniscientCrownGroup.name = 'omniscient-celestial-crown';
+  omniscientCrownGroup.position.set(0, 0.44, 0);
+  headGroup.add(omniscientCrownGroup);
+
+  let omniscientDynamicState = null;
+
+  const buildOmniscientVisuals = (enabled) => {
+    clearSubGroup(omniscientArmorGroup);
+    clearSubGroup(omniscientWingsGroup);
+    clearSubGroup(omniscientWheelGroup);
+    clearSubGroup(omniscientRelicsGroup);
+    clearSubGroup(omniscientSanctuaryGroup);
+    clearSubGroup(omniscientMotesGroup);
+    clearSubGroup(omniscientMaskGroup);
+    clearSubGroup(omniscientCrownGroup);
+    omniscientDynamicState = null;
+
+    if (!enabled) {
+      omniscientSkinGroup.visible = false;
+      omniscientMaskGroup.visible = false;
+      omniscientCrownGroup.visible = false;
+      return;
+    }
+
+    omniscientSkinGroup.visible = true;
+    omniscientMaskGroup.visible = true;
+    omniscientCrownGroup.visible = true;
+
+    const oSpec = LOUIS_OMNISCIENT_SKIN;
+    torsoMat.color.set(oSpec.armorColor);
+    torsoMat.metalness = 0.95;
+    torsoMat.roughness = 0.09;
+    torsoMat.emissive.set('#1e3a8a');
+    torsoMat.emissiveIntensity = 0.42;
+
+    pantsMat.color.set(oSpec.pantsColor);
+    pantsMat.metalness = 0.86;
+    pantsMat.roughness = 0.16;
+    pantsMat.emissive.set('#0369a1');
+    pantsMat.emissiveIntensity = 0.28;
+
+    shoeMat.color.set(oSpec.primaryColor);
+    shoeMat.metalness = 0.94;
+    shoeMat.roughness = 0.1;
+
+    const voidObsidianMat = new THREE.MeshStandardMaterial({
+      color: '#040610',
+      metalness: 0.95,
+      roughness: 0.09,
+      emissive: '#0c4a6e',
+      emissiveIntensity: 0.35
+    });
+    const solarGoldMat = new THREE.MeshStandardMaterial({
+      color: '#fde047',
+      emissive: '#f59e0b',
+      emissiveIntensity: 2.15,
+      metalness: 0.96,
+      roughness: 0.08
+    });
+    const astralCyanMat = new THREE.MeshStandardMaterial({
+      color: '#e0f2fe',
+      emissive: '#38bdf8',
+      emissiveIntensity: 2.35,
+      metalness: 0.9,
+      roughness: 0.08
+    });
+    const plasmaRibbonMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.58,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const goldRibbonMat = new THREE.MeshBasicMaterial({
+      color: '#fde047',
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide
+    });
+    const voidCloakMat = new THREE.MeshStandardMaterial({
+      color: '#070b1a',
+      metalness: 0.85,
+      roughness: 0.2,
+      emissive: '#1d4ed8',
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide
+    });
+
+    const chestArmor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.54, 0.46, 0.33),
+      voidObsidianMat
+    );
+    chestArmor.position.set(0, 1.13, 0);
+    omniscientArmorGroup.add(chestArmor);
+
+    [-1, 1].forEach((side) => {
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 0.28), solarGoldMat);
+      collar.position.set(side * 0.16, 1.38, -0.02);
+      collar.rotation.z = side * -0.28;
+      omniscientArmorGroup.add(collar);
+    });
+
+    const chestEyeGroup = new THREE.Group();
+    chestEyeGroup.position.set(0, 1.16, 0.185);
+    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.016, 10, 28), solarGoldMat);
+    chestEyeGroup.add(eyeRing);
+    const eyeSclera = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), astralCyanMat);
+    eyeSclera.scale.set(1.15, 0.72, 0.32);
+    chestEyeGroup.add(eyeSclera);
+    const eyePupil = new THREE.Mesh(new THREE.OctahedronGeometry(0.044, 0), voidObsidianMat);
+    eyePupil.scale.set(0.65, 1.35, 0.45);
+    eyePupil.position.z = 0.022;
+    chestEyeGroup.add(eyePupil);
+    const eyeIris = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.008, 6, 4), solarGoldMat);
+    eyeIris.position.z = 0.024;
+    chestEyeGroup.add(eyeIris);
+    const chestArcs = [];
+    for (let a = 0; a < 4; a++) {
+      const arc = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.014, 0.014), solarGoldMat);
+      const ang = (a / 4) * Math.PI * 2;
+      arc.position.set(Math.cos(ang) * 0.145, Math.sin(ang) * 0.145, 0);
+      arc.rotation.z = ang + Math.PI / 2;
+      chestEyeGroup.add(arc);
+      chestArcs.push(arc);
+    }
+    omniscientArmorGroup.add(chestEyeGroup);
+
+    const pauldrons = [];
+    [-0.37, 0.37].forEach((px, idx) => {
+      const pGrp = new THREE.Group();
+      pGrp.position.set(px, 1.43, 0);
+      const side = idx === 0 ? -1 : 1;
+      const basePlate = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), voidObsidianMat);
+      basePlate.scale.set(1.3, 0.62, 1.35);
+      pGrp.add(basePlate);
+      const goldFin = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.3, 0.24), solarGoldMat);
+      goldFin.position.set(side * 0.09, 0.12, -0.02);
+      goldFin.rotation.z = side * -0.48;
+      pGrp.add(goldFin);
+      const floatCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), astralCyanMat);
+      floatCrystal.scale.set(0.75, 1.7, 0.75);
+      floatCrystal.position.set(side * 0.15, 0.28, 0);
+      pGrp.add(floatCrystal);
+      omniscientArmorGroup.add(pGrp);
+      pauldrons.push({ grp: pGrp, crystal: floatCrystal, idx });
+    });
+
+    const cloakTails = [];
+    for (let c = 0; c < 5; c++) {
+      const xOff = (c - 2) * 0.11;
+      const len = 1.06 - Math.abs(c - 2) * 0.11;
+      const tailGrp = new THREE.Group();
+      tailGrp.position.set(xOff, 1.32, -0.19 - (c % 2) * 0.03);
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.092, len, 0.018), voidCloakMat);
+      cloth.position.y = -len * 0.5;
+      tailGrp.add(cloth);
+      const edgeTrim = new THREE.Mesh(
+        new THREE.BoxGeometry(0.022, len * 0.96, 0.022),
+        c % 2 === 0 ? solarGoldMat : astralCyanMat
+      );
+      edgeTrim.position.y = -len * 0.5;
+      tailGrp.add(edgeTrim);
+      const tipGem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.034, 0),
+        c === 2 ? solarGoldMat : astralCyanMat
+      );
+      tipGem.position.y = -len - 0.03;
+      tailGrp.add(tipGem);
+      omniscientArmorGroup.add(tailGrp);
+      cloakTails.push({ grp: tailGrp, idx: c });
+    }
+
+    [-0.12, 0.12].forEach((ax) => {
+      const ankleRing = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.012, 8, 24), astralCyanMat);
+      ankleRing.rotation.x = Math.PI / 2;
+      ankleRing.position.set(ax, 0.12, 0);
+      omniscientArmorGroup.add(ankleRing);
+    });
+
+    const maskPlate = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.37, 0.08), voidObsidianMat);
+    maskPlate.position.set(0, 0.01, 0.155);
+    omniscientMaskGroup.add(maskPlate);
+    [-1, 1].forEach((side) => {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.34, 0.09), solarGoldMat);
+      frame.position.set(side * 0.165, 0.01, 0.158);
+      omniscientMaskGroup.add(frame);
+      const slitEye = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.024, 0.028), solarGoldMat);
+      slitEye.position.set(side * 0.08, 0.03, 0.2);
+      slitEye.rotation.z = side * 0.16;
+      omniscientMaskGroup.add(slitEye);
+    });
+    const thirdEyeRim = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.009, 6, 4), solarGoldMat);
+    thirdEyeRim.position.set(0, 0.115, 0.205);
+    omniscientMaskGroup.add(thirdEyeRim);
+    const thirdEyeCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), astralCyanMat);
+    thirdEyeCore.scale.set(0.8, 1.3, 0.6);
+    thirdEyeCore.position.set(0, 0.115, 0.21);
+    omniscientMaskGroup.add(thirdEyeCore);
+
+    const crownBase = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.02, 10, 32), solarGoldMat);
+    crownBase.rotation.x = Math.PI / 2;
+    omniscientCrownGroup.add(crownBase);
+    const crownUpper = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.014, 8, 28), astralCyanMat);
+    crownUpper.rotation.x = Math.PI / 2;
+    crownUpper.position.y = 0.065;
+    omniscientCrownGroup.add(crownUpper);
+    const crownSpikes = [];
+    const spikeGeo = new THREE.ConeGeometry(0.034, 0.16, 4);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const spike = new THREE.Mesh(spikeGeo, i % 2 === 0 ? solarGoldMat : astralCyanMat);
+      spike.position.set(Math.cos(a) * 0.27, 0.09, Math.sin(a) * 0.27);
+      omniscientCrownGroup.add(spike);
+      crownSpikes.push({ mesh: spike, baseAngle: a, idx: i });
+    }
+    const zenithEye = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), astralCyanMat);
+    zenithEye.scale.set(0.75, 1.65, 0.75);
+    zenithEye.position.set(0, 0.16, 0);
+    omniscientCrownGroup.add(zenithEye);
+
+    omniscientWheelGroup.position.set(0, 1.56, -0.34);
+    const wheelOuter = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.022, 10, 48), solarGoldMat);
+    omniscientWheelGroup.add(wheelOuter);
+    const wheelMid = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.015, 8, 36), astralCyanMat);
+    omniscientWheelGroup.add(wheelMid);
+    const wheelHex = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.014, 8, 6), solarGoldMat);
+    omniscientWheelGroup.add(wheelHex);
+
+    const wheelRayGeo = new THREE.BoxGeometry(0.022, 0.16, 0.018);
+    for (let r = 0; r < 12; r++) {
+      const ang = (r / 12) * Math.PI * 2;
+      const ray = new THREE.Mesh(wheelRayGeo, r % 2 === 0 ? solarGoldMat : astralCyanMat);
+      const rad = r % 2 === 0 ? 0.77 : 0.73;
+      ray.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad, 0);
+      ray.rotation.z = ang + Math.PI / 2;
+      omniscientWheelGroup.add(ray);
+    }
+
+    const wheelEyeRingGeo = new THREE.TorusGeometry(0.055, 0.011, 8, 16);
+    const wheelEyeIrisGeo = new THREE.OctahedronGeometry(0.032, 0);
+    const wheelEyes = [];
+    for (let e = 0; e < 8; e++) {
+      const ang = (e / 8) * Math.PI * 2;
+      const eyeGrp = new THREE.Group();
+      eyeGrp.position.set(Math.cos(ang) * 0.6, Math.sin(ang) * 0.6, 0.018);
+      const rim = new THREE.Mesh(wheelEyeRingGeo, solarGoldMat);
+      eyeGrp.add(rim);
+      const iris = new THREE.Mesh(wheelEyeIrisGeo, astralCyanMat);
+      iris.scale.set(0.85, 1.25, 0.55);
+      eyeGrp.add(iris);
+      omniscientWheelGroup.add(eyeGrp);
+      wheelEyes.push({ grp: eyeGrp, iris, idx: e });
+    }
+
+    const wingTiers = [
+      { y: 1.44, z: -0.22, span: 0.76, angle: 0.56, speed: 2.6, phase: 0 },
+      { y: 1.18, z: -0.24, span: 0.66, angle: 0.16, speed: 2.8, phase: 0.9 },
+      { y: 0.92, z: -0.22, span: 0.52, angle: -0.28, speed: 3.0, phase: 1.8 }
+    ];
+    const featherGeo = new THREE.OctahedronGeometry(0.5, 0);
+    const jointGeo = new THREE.OctahedronGeometry(0.036, 0);
+    const seraphicWings = [];
+    for (const side of [-1, 1]) {
+      wingTiers.forEach((tier, tIdx) => {
+        const wGrp = new THREE.Group();
+        wGrp.position.set(side * 0.18, tier.y, tier.z);
+        const spine = new THREE.Mesh(
+          new THREE.BoxGeometry(tier.span * 0.72, 0.032, 0.024),
+          solarGoldMat
+        );
+        spine.position.set(side * tier.span * 0.34, 0.06, 0);
+        spine.rotation.z = side * tier.angle;
+        wGrp.add(spine);
+
+        for (let f = 0; f < 4; f++) {
+          const frac = f / 3;
+          const len = tier.span * (0.95 - frac * 0.34);
+          const feather = new THREE.Mesh(
+            featherGeo,
+            f % 2 === 0 ? plasmaRibbonMat : goldRibbonMat
+          );
+          feather.scale.set(len, 0.095 - frac * 0.018, 0.022);
+          feather.position.set(
+            side * (0.28 + len * 0.34),
+            0.14 - f * 0.095 + tier.angle * 0.12,
+            -0.015 * f
+          );
+          feather.rotation.z = side * (tier.angle - f * 0.18);
+          wGrp.add(feather);
+
+          const tipNode = new THREE.Mesh(jointGeo, f === 0 ? solarGoldMat : astralCyanMat);
+          tipNode.position.set(
+            side * (0.28 + len * 0.8),
+            0.14 - f * 0.095 + Math.sin(tier.angle - f * 0.18) * len * 0.36,
+            -0.015 * f
+          );
+          wGrp.add(tipNode);
+        }
+
+        omniscientWingsGroup.add(wGrp);
+        seraphicWings.push({ grp: wGrp, side, tier: tIdx, baseAngle: tier.angle, phase: tier.phase });
+      });
+    }
+
+    const relicOrbitRing = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.012, 8, 48), solarGoldMat);
+    relicOrbitRing.rotation.x = Math.PI / 2 + 0.22;
+    relicOrbitRing.position.y = 1.24;
+    omniscientRelicsGroup.add(relicOrbitRing);
+
+    const cielRelics = [];
+    const relicConfigs = [
+      { id: 'cyber', color: '#f43f5e' },
+      { id: 'reseaux', color: '#38bdf8' },
+      { id: 'electronique', color: '#fbbf24' },
+      { id: 'systemes', color: '#a855f7' },
+      { id: 'audiovisuel', color: '#ec4899' }
+    ];
+    relicConfigs.forEach((cfg, idx) => {
+      const rGrp = new THREE.Group();
+      const accentMat = new THREE.MeshStandardMaterial({
+        color: cfg.color,
+        emissive: cfg.color,
+        emissiveIntensity: 2.0,
+        metalness: 0.85,
+        roughness: 0.14
+      });
+      if (cfg.id === 'cyber') {
+        const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.022, 6), accentMat);
+        shield.rotation.x = Math.PI / 2;
+        rGrp.add(shield);
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), solarGoldMat);
+        rGrp.add(core);
+      } else if (cfg.id === 'reseaux') {
+        const net = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.075, 0),
+          new THREE.MeshBasicMaterial({ color: cfg.color, wireframe: true })
+        );
+        rGrp.add(net);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.01, 6, 20), solarGoldMat);
+        ring.rotation.x = Math.PI / 2;
+        rGrp.add(ring);
+      } else if (cfg.id === 'electronique') {
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.034, 0.14, 10), solarGoldMat);
+        rGrp.add(core);
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.012, 6, 16), accentMat);
+        coil.rotation.x = Math.PI / 2;
+        rGrp.add(coil);
+      } else if (cfg.id === 'systemes') {
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(0.11, 0.11, 0.11),
+          new THREE.MeshBasicMaterial({ color: cfg.color, wireframe: true })
+        );
+        rGrp.add(box);
+        const kernel = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), solarGoldMat);
+        rGrp.add(kernel);
+      } else {
+        const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.078, 0), accentMat);
+        rGrp.add(prism);
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.01, 6, 18), solarGoldMat);
+        rGrp.add(halo);
+      }
+      omniscientRelicsGroup.add(rGrp);
+      cielRelics.push({ grp: rGrp, phase: (idx / relicConfigs.length) * Math.PI * 2, idx });
+    });
+
+    const floorGoldRing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.024, 10, 48), solarGoldMat);
+    floorGoldRing.rotation.x = Math.PI / 2;
+    floorGoldRing.position.y = 0.032;
+    omniscientSanctuaryGroup.add(floorGoldRing);
+
+    const floorOctagon = new THREE.Mesh(
+      new THREE.RingGeometry(0.56, 0.76, 8),
+      new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.68,
+        side: THREE.DoubleSide
+      })
+    );
+    floorOctagon.rotation.x = -Math.PI / 2;
+    floorOctagon.position.y = 0.024;
+    omniscientSanctuaryGroup.add(floorOctagon);
+
+    const floorPillars = [];
+    const pillarGeo = new THREE.OctahedronGeometry(0.048, 0);
+    for (let p = 0; p < 4; p++) {
+      const a = (p / 4) * Math.PI * 2;
+      const pil = new THREE.Mesh(pillarGeo, solarGoldMat);
+      pil.scale.set(0.7, 1.85, 0.7);
+      pil.position.set(Math.cos(a) * 0.88, 0.14, Math.sin(a) * 0.88);
+      omniscientSanctuaryGroup.add(pil);
+      floorPillars.push({ mesh: pil, angle: a, idx: p });
+    }
+
+    const ophanimRingA = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.016, 10, 40), solarGoldMat);
+    ophanimRingA.position.y = 1.15;
+    omniscientSanctuaryGroup.add(ophanimRingA);
+
+    const ophanimRingB = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.014, 10, 36), astralCyanMat);
+    ophanimRingB.position.y = 1.15;
+    omniscientSanctuaryGroup.add(ophanimRingB);
+
+    const omniscientGlowMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.17,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const omniscientGlowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.92, 12, 10), omniscientGlowMat);
+    omniscientGlowMesh.position.set(0, 1.32, 0);
+    omniscientSanctuaryGroup.add(omniscientGlowMesh);
+
+    const omniscientMotes = [];
+    const oMoteGeo = new THREE.OctahedronGeometry(0.034, 0);
+    for (let m = 0; m < 28; m++) {
+      const mMat = new THREE.MeshBasicMaterial({
+        color: m % 3 === 0 ? '#fde047' : m % 2 === 0 ? '#38bdf8' : '#e0f2fe',
+        transparent: true,
+        opacity: 0.88
+      });
+      const mMesh = new THREE.Mesh(oMoteGeo, mMat);
+      omniscientMotesGroup.add(mMesh);
+      omniscientMotes.push({
+        mesh: mMesh,
+        phase: (m / 28) * Math.PI * 2,
+        radius: 0.42 + (m % 5) * 0.11,
+        speed: 1.85 + (m % 4) * 0.35,
+        yOffset: (m / 28) * 2.25
+      });
+    }
+
+    omniscientDynamicState = {
+      chestEyeGroup,
+      eyePupil,
+      eyeIris,
+      chestArcs,
+      pauldrons,
+      cloakTails,
+      thirdEyeRim,
+      thirdEyeCore,
+      crownBase,
+      crownUpper,
+      crownSpikes,
+      zenithEye,
+      wheelOuter,
+      wheelMid,
+      wheelHex,
+      wheelEyes,
+      seraphicWings,
+      relicOrbitRing,
+      cielRelics,
+      floorGoldRing,
+      floorOctagon,
+      floorPillars,
+      ophanimRingA,
+      ophanimRingB,
+      omniscientGlowMat,
+      omniscientMotes
+    };
+  };
+
+  buildOmniscientVisuals(currentOmniscientActive);
+
   updaters.push((t) => {
     if (!divineDynamicState || !divineSkinGroup.visible) return;
     const st = divineDynamicState;
@@ -2026,34 +2643,169 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     }
   });
 
+  updaters.push((t) => {
+    if (!omniscientDynamicState || !omniscientSkinGroup.visible) return;
+    const st = omniscientDynamicState;
+
+    const eyePulse = 1 + Math.sin(t * 3.8) * 0.14;
+    st.eyePupil.scale.set(0.65 * eyePulse, 1.35 * eyePulse, 0.45);
+    st.eyeIris.rotation.z = t * 2.2;
+    st.chestEyeGroup.position.y = 1.16 + Math.sin(t * 2.6) * 0.012;
+    st.chestArcs.forEach((arc, idx) => {
+      const ang = (idx / 4) * Math.PI * 2 + t * 1.4;
+      arc.position.set(Math.cos(ang) * 0.145, Math.sin(ang) * 0.145, 0);
+      arc.rotation.z = ang + Math.PI / 2;
+    });
+
+    st.pauldrons.forEach((p) => {
+      p.grp.position.y = 1.43 + Math.sin(t * 3.0 + p.idx * 1.5) * 0.024;
+      p.crystal.rotation.y = t * 2.5;
+    });
+
+    st.cloakTails.forEach((tail) => {
+      tail.grp.rotation.x = 0.14 + Math.sin(t * 3.1 + tail.idx * 0.65) * 0.12;
+      tail.grp.rotation.z = Math.sin(t * 2.0 + tail.idx * 0.8) * 0.04;
+    });
+
+    st.thirdEyeRim.rotation.z = t * 1.8;
+    const thirdScale = 0.92 + Math.sin(t * 5.2) * 0.2;
+    st.thirdEyeCore.scale.set(0.8 * thirdScale, 1.3 * thirdScale, 0.6);
+
+    omniscientCrownGroup.position.y = 0.44 + Math.sin(t * 2.7) * 0.032;
+    st.crownBase.rotation.z = t * 1.1;
+    st.crownUpper.rotation.z = -t * 1.7;
+    st.zenithEye.rotation.y = t * 2.6;
+    st.zenithEye.position.y = 0.16 + Math.sin(t * 3.4) * 0.025;
+    for (const sp of st.crownSpikes) {
+      const a = sp.baseAngle + t * 1.3;
+      sp.mesh.position.set(
+        Math.cos(a) * 0.27,
+        0.09 + Math.sin(t * 4.0 + sp.idx) * 0.022,
+        Math.sin(a) * 0.27
+      );
+      sp.mesh.rotation.y = -a;
+    }
+
+    omniscientWheelGroup.rotation.z = t * 0.55;
+    st.wheelHex.rotation.z = -t * 1.35;
+    st.wheelMid.rotation.z = -t * 0.8;
+    for (const we of st.wheelEyes) {
+      const pulse = 0.85 + Math.sin(t * 4.5 + we.idx * 0.78) * 0.24;
+      we.iris.scale.set(0.85 * pulse, 1.25 * pulse, 0.55);
+    }
+
+    for (const w of st.seraphicWings) {
+      w.grp.rotation.y = w.side * (0.28 + Math.sin(t * 2.7 + w.phase) * 0.18);
+      w.grp.rotation.z = w.side * Math.sin(t * 2.0 + w.phase) * 0.05;
+    }
+
+    st.relicOrbitRing.rotation.z = t * 0.9;
+    for (const rel of st.cielRelics) {
+      const a = rel.phase + t * 1.25;
+      rel.grp.position.set(
+        Math.cos(a) * 0.86,
+        1.24 + Math.sin(a) * 0.19 + Math.sin(t * 3.2 + rel.idx) * 0.04,
+        Math.sin(a) * 0.86
+      );
+      rel.grp.rotation.y = t * 2.2;
+      rel.grp.rotation.x = t * 1.1;
+    }
+
+    st.floorGoldRing.rotation.z = t * 1.25;
+    const floorPulse = 1 + Math.sin(t * 3.6) * 0.06;
+    st.floorGoldRing.scale.set(floorPulse, floorPulse, 1);
+    st.floorOctagon.rotation.z = -t * 1.05;
+    for (const pil of st.floorPillars) {
+      const a = pil.angle + t * 0.7;
+      pil.mesh.position.set(
+        Math.cos(a) * 0.88,
+        0.15 + Math.sin(t * 3.4 + pil.idx * 1.57) * 0.045,
+        Math.sin(a) * 0.88
+      );
+      pil.mesh.rotation.y = t * 2.4;
+    }
+
+    st.ophanimRingA.rotation.x = 0.85 + Math.sin(t * 1.3) * 0.35;
+    st.ophanimRingA.rotation.y = t * 1.35;
+    st.ophanimRingB.rotation.y = 0.95 + Math.cos(t * 1.2) * 0.35;
+    st.ophanimRingB.rotation.z = -t * 1.45;
+    st.omniscientGlowMat.opacity = 0.14 + Math.sin(t * 4.0) * 0.05;
+
+    for (const m of st.omniscientMotes) {
+      const life = (m.yOffset + t * 0.78) % 2.25;
+      const norm = life / 2.25;
+      const a = m.phase + t * m.speed;
+      m.mesh.position.set(
+        Math.cos(a) * m.radius * (1 - norm * 0.2),
+        0.16 + life,
+        Math.sin(a) * m.radius * (1 - norm * 0.2)
+      );
+      m.mesh.scale.setScalar(Math.max(0.35, 1.15 - norm * 0.7));
+      m.mesh.material.opacity = Math.max(0.18, (1 - norm) * 0.92);
+      m.mesh.rotation.y = t * 3.1;
+      m.mesh.rotation.x = t * 2.2;
+    }
+  });
+
   const setDivineSpecialty = (specialtyInput) => {
     if (!specialtyInput) {
       currentDivineSpec = null;
       currentSecretActive = false;
+      currentOmniscientActive = false;
       delete skin.divineSpecialty;
+      delete skin.secretSkin;
+      delete skin.omniscientSkin;
+      buildDivineVisuals(null);
+      buildSecretUltimateVisuals(false);
+      buildOmniscientVisuals(false);
+      return null;
+    }
+    if (isLouisOmniscientSkinId(specialtyInput)) {
+      currentDivineSpec = null;
+      currentSecretActive = false;
+      currentOmniscientActive = true;
+      skin.divineSpecialty = LOUIS_OMNISCIENT_SKIN_ID;
+      skin.omniscientSkin = true;
       delete skin.secretSkin;
       buildDivineVisuals(null);
       buildSecretUltimateVisuals(false);
-      return null;
+      buildOmniscientVisuals(true);
+      updateEffects(0);
+      return LOUIS_OMNISCIENT_SKIN;
     }
     if (isUltimateSecretSkinId(specialtyInput)) {
       currentDivineSpec = null;
+      currentOmniscientActive = false;
       currentSecretActive = true;
       skin.divineSpecialty = ULTIMATE_SECRET_SKIN_ID;
       skin.secretSkin = true;
+      delete skin.omniscientSkin;
       buildDivineVisuals(null);
+      buildOmniscientVisuals(false);
       buildSecretUltimateVisuals(true);
       updateEffects(0);
       return ULTIMATE_SECRET_SKIN;
     }
     currentSecretActive = false;
+    currentOmniscientActive = false;
     delete skin.secretSkin;
+    delete skin.omniscientSkin;
     buildSecretUltimateVisuals(false);
+    buildOmniscientVisuals(false);
     currentDivineSpec = resolveAscensionSpecialty(specialtyInput);
     skin.divineSpecialty = currentDivineSpec.id;
     buildDivineVisuals(currentDivineSpec);
     updateEffects(0);
     return currentDivineSpec;
+  };
+  const setOmniscientSkin = (enabled) => {
+    if (enabled) {
+      return setDivineSpecialty(LOUIS_OMNISCIENT_SKIN_ID);
+    }
+    if (currentOmniscientActive) {
+      return setDivineSpecialty(null);
+    }
+    return null;
   };
   const setSecretSkin = (enabled) => {
     if (enabled) {
@@ -2064,10 +2816,18 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     }
     return null;
   };
+  const hasOmniscientSkin = () => Boolean(currentOmniscientActive && omniscientSkinGroup.visible);
   const hasSecretSkin = () => Boolean(currentSecretActive && secretSkinGroup.visible);
-  const hasDivineSkin = () => Boolean((currentDivineSpec && divineSkinGroup.visible) || hasSecretSkin());
+  const hasDivineSkin = () =>
+    Boolean((currentDivineSpec && divineSkinGroup.visible) || hasSecretSkin() || hasOmniscientSkin());
   const getDivineSpecialty = () =>
-    currentSecretActive ? ULTIMATE_SECRET_SKIN_ID : currentDivineSpec ? currentDivineSpec.id : null;
+    currentOmniscientActive
+      ? LOUIS_OMNISCIENT_SKIN_ID
+      : currentSecretActive
+        ? ULTIMATE_SECRET_SKIN_ID
+        : currentDivineSpec
+          ? currentDivineSpec.id
+          : null;
 
   const shopSkinGroup = new THREE.Group();
   shopSkinGroup.name = 'shop-skin-group';
@@ -2536,12 +3296,23 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     quantumRingsGroup,
     cosmicHaloGroup,
     particleTrailGroup,
+    omniscientSkinGroup,
+    omniscientArmorGroup,
+    omniscientWingsGroup,
+    omniscientWheelGroup,
+    omniscientRelicsGroup,
+    omniscientSanctuaryGroup,
+    omniscientMotesGroup,
+    omniscientMaskGroup,
+    omniscientCrownGroup,
     shopSkinGroup,
     shopSkinHeadGroup,
     shopAccessoryGroup,
     shopAccessoryHeadGroup,
     setDivineSpecialty,
+    setOmniscientSkin,
     setSecretSkin,
+    hasOmniscientSkin,
     hasSecretSkin,
     hasDivineSkin,
     getDivineSpecialty,
@@ -2847,13 +3618,15 @@ export function disposeObject3D(root, keepSet = null) {
 
 export function renderSkinPreviewSvg(rawSkin = {}, size = 44) {
   const s = normalizeSkin(rawSkin);
-  const isSecret = Boolean(s.secretSkin || isUltimateSecretSkinId(s.divineSpecialty));
-  const divineSpec = !isSecret && s.divineSpecialty ? resolveAscensionSpecialty(s.divineSpecialty) : null;
-  const bpSpec = !isSecret && !divineSpec && s.battlePassTier ? getBattlePassTierSpec(s.battlePassTier) : null;
+  const isOmniscient = Boolean(s.omniscientSkin || isLouisOmniscientSkinId(s.divineSpecialty));
+  const isSecret = !isOmniscient && Boolean(s.secretSkin || isUltimateSecretSkinId(s.divineSpecialty));
+  const divineSpec = !isOmniscient && !isSecret && s.divineSpecialty ? resolveAscensionSpecialty(s.divineSpecialty) : null;
+  const bpSpec = !isOmniscient && !isSecret && !divineSpec && s.battlePassTier ? getBattlePassTierSpec(s.battlePassTier) : null;
   const hasVipBadge = Boolean(bpSpec?.tier === 7 || s.showcase?.accessories?.includes('vip_badge'));
   const materialTheme = s.showcase?.materialTheme || null;
-  const torsoColor =
-    materialTheme === 'cyber_gold'
+  const torsoColor = isOmniscient
+    ? '#040610'
+    : materialTheme === 'cyber_gold'
       ? '#17153b'
       : materialTheme === 'gold24k'
         ? '#fbbf24'
@@ -2866,16 +3639,19 @@ export function renderSkinPreviewSvg(rawSkin = {}, size = 44) {
               : materialTheme === 'chrome_rgb'
                 ? '#e2e8f0'
                 : s.outfitColor;
-  const strokeCol = isSecret
-    ? '#e879f9'
-    : divineSpec
-      ? '#fde047'
-      : bpSpec || hasVipBadge
-        ? bpSpec?.accentColor || '#fbbf24'
-        : s.outfitColor;
-  const bgFill = isSecret ? '#13072e' : bpSpec || hasVipBadge ? '#1b1204' : '#0b1324';
-  const styleMark =
-    isSecret
+  const strokeCol = isOmniscient
+    ? '#fde047'
+    : isSecret
+      ? '#e879f9'
+      : divineSpec
+        ? '#fde047'
+        : bpSpec || hasVipBadge
+          ? bpSpec?.accentColor || '#fbbf24'
+          : s.outfitColor;
+  const bgFill = isOmniscient ? '#030614' : isSecret ? '#13072e' : bpSpec || hasVipBadge ? '#1b1204' : '#0b1324';
+  const styleMark = isOmniscient
+    ? `<ellipse cx="32" cy="43" rx="6" ry="3.8" fill="#38bdf8" stroke="#fde047" stroke-width="1.2"/><polygon points="32,39.5 34,43 32,46.5 30,43" fill="#040610"/>`
+    : isSecret
       ? `<polygon points="32,37 37,43 32,49 27,43" fill="#38bdf8" stroke="#fde047" stroke-width="1"/>`
       : hasVipBadge
         ? `<rect x="23" y="38" width="6" height="8" rx="1.5" fill="#fbbf24" stroke="#fef08a" stroke-width="0.9"/><rect x="25" y="40" width="2" height="2" fill="#ef4444"/><rect x="33" y="41" width="7" height="3" rx="1" fill="#fbbf24"/>`
@@ -2887,18 +3663,28 @@ export function renderSkinPreviewSvg(rawSkin = {}, size = 44) {
               ? `<rect x="24" y="45" width="16" height="9" rx="2" fill="#0f172a"/>`
               : `<rect x="26" y="39" width="12" height="7" rx="2" fill="#38bdf8"/>`;
 
-  const haloSvg = isSecret
-    ? `<ellipse cx="32" cy="9" rx="14" ry="3.5" fill="none" stroke="#fde047" stroke-width="2"/>
-       <path d="M10 38 L20 33 L20 51 Z" fill="#e879f9" opacity="0.48"/>
-       <path d="M54 38 L44 33 L44 51 Z" fill="#38bdf8" opacity="0.48"/>`
-    : divineSpec
-      ? `<ellipse cx="32" cy="9.5" rx="11" ry="2.8" fill="none" stroke="#fde047" stroke-width="1.8"/>`
-      : hasVipBadge
-        ? `<circle cx="13" cy="14" r="4.2" fill="none" stroke="#fbbf24" stroke-width="1.8"/><path d="M13 18.2 V27 M13 23 H17 M13 26 H16" stroke="#fde047" stroke-width="1.7" stroke-linecap="round"/><circle cx="51" cy="14" r="3.5" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.3"/>`
-        : '';
+  const haloSvg = isOmniscient
+    ? `<circle cx="32" cy="24" r="17" fill="none" stroke="#fde047" stroke-width="1.4" stroke-dasharray="3 2"/>
+       <ellipse cx="32" cy="8.5" rx="13" ry="3.2" fill="none" stroke="#fde047" stroke-width="1.8"/>
+       <path d="M8 31 L20 33 L20 40 Z" fill="#38bdf8" opacity="0.62"/>
+       <path d="M56 31 L44 33 L44 40 Z" fill="#38bdf8" opacity="0.62"/>
+       <path d="M7 40 L20 39 L20 47 Z" fill="#fde047" opacity="0.58"/>
+       <path d="M57 40 L44 39 L44 47 Z" fill="#fde047" opacity="0.58"/>
+       <path d="M10 49 L20 46 L20 53 Z" fill="#38bdf8" opacity="0.48"/>
+       <path d="M54 49 L44 46 L44 53 Z" fill="#38bdf8" opacity="0.48"/>`
+    : isSecret
+      ? `<ellipse cx="32" cy="9" rx="14" ry="3.5" fill="none" stroke="#fde047" stroke-width="2"/>
+         <path d="M10 38 L20 33 L20 51 Z" fill="#e879f9" opacity="0.48"/>
+         <path d="M54 38 L44 33 L44 51 Z" fill="#38bdf8" opacity="0.48"/>`
+      : divineSpec
+        ? `<ellipse cx="32" cy="9.5" rx="11" ry="2.8" fill="none" stroke="#fde047" stroke-width="1.8"/>`
+        : hasVipBadge
+          ? `<circle cx="13" cy="14" r="4.2" fill="none" stroke="#fbbf24" stroke-width="1.8"/><path d="M13 18.2 V27 M13 23 H17 M13 26 H16" stroke="#fde047" stroke-width="1.7" stroke-linecap="round"/><circle cx="51" cy="14" r="3.5" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.3"/>`
+          : '';
 
-  const hatSvg =
-    s.hat === 'glasses'
+  const hatSvg = isOmniscient
+    ? `<polygon points="32,14 35,17 32,20 29,17" fill="#38bdf8" stroke="#fde047" stroke-width="0.9"/>`
+    : s.hat === 'glasses'
       ? `<rect x="23" y="19" width="8" height="4" rx="1" fill="#0284c7" stroke="#bae6fd" stroke-width="0.8"/>
          <rect x="33" y="19" width="8" height="4" rx="1" fill="#0284c7" stroke="#bae6fd" stroke-width="0.8"/>`
       : s.hat === 'cap'
@@ -2911,20 +3697,20 @@ export function renderSkinPreviewSvg(rawSkin = {}, size = 44) {
           : '';
 
   return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="skin-mini-svg" aria-hidden="true">
-    <rect x="2" y="2" width="60" height="60" rx="14" fill="${bgFill}" stroke="${strokeCol}" stroke-width="${isSecret || divineSpec || bpSpec ? 2.5 : 2}"/>
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="${bgFill}" stroke="${strokeCol}" stroke-width="${isOmniscient || isSecret || divineSpec || bpSpec ? 2.5 : 2}"/>
     ${haloSvg}
-    <rect x="22" y="54" width="9" height="7" rx="1" fill="${s.pantsColor}"/>
-    <rect x="33" y="54" width="9" height="7" rx="1" fill="${s.pantsColor}"/>
+    <rect x="22" y="54" width="9" height="7" rx="1" fill="${isOmniscient ? '#03050c' : s.pantsColor}"/>
+    <rect x="33" y="54" width="9" height="7" rx="1" fill="${isOmniscient ? '#03050c' : s.pantsColor}"/>
     <rect x="15" y="34" width="7" height="18" rx="3" fill="${torsoColor}" opacity="0.92"/>
     <rect x="42" y="34" width="7" height="18" rx="3" fill="${torsoColor}" opacity="0.92"/>
-    <circle cx="18.5" cy="53" r="3" fill="${s.skinTone}"/>
-    <circle cx="45.5" cy="53" r="3" fill="${s.skinTone}"/>
-    <rect x="21" y="33" width="22" height="23" rx="4" fill="${torsoColor}"/>
+    <circle cx="18.5" cy="53" r="3" fill="${isOmniscient ? '#fde047' : s.skinTone}"/>
+    <circle cx="45.5" cy="53" r="3" fill="${isOmniscient ? '#fde047' : s.skinTone}"/>
+    <rect x="21" y="33" width="22" height="23" rx="4" fill="${torsoColor}" ${isOmniscient ? 'stroke="#fde047" stroke-width="1"' : ''}/>
     ${styleMark}
-    <rect x="22" y="13" width="20" height="19" rx="5" fill="${s.skinTone}"/>
-    <rect x="21" y="11" width="22" height="6" rx="3" fill="${isSecret || divineSpec ? '#e2e8f0' : '#292524'}"/>
-    <circle cx="27" cy="21" r="1.7" fill="#0f172a"/>
-    <circle cx="37" cy="21" r="1.7" fill="#0f172a"/>
+    <rect x="22" y="13" width="20" height="19" rx="5" fill="${isOmniscient ? '#070b18' : s.skinTone}" ${isOmniscient ? 'stroke="#fde047" stroke-width="0.9"' : ''}/>
+    <rect x="21" y="11" width="22" height="6" rx="3" fill="${isOmniscient ? '#e0f2fe' : isSecret || divineSpec ? '#e2e8f0' : '#292524'}"/>
+    <circle cx="27" cy="21" r="1.7" fill="${isOmniscient ? '#fde047' : '#0f172a'}"/>
+    <circle cx="37" cy="21" r="1.7" fill="${isOmniscient ? '#fde047' : '#0f172a'}"/>
     ${hatSvg}
   </svg>`;
 }

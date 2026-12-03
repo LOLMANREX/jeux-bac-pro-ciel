@@ -23,6 +23,24 @@ function resolveHandTheme(s) {
   return null;
 }
 
+function isOmniscientHandSkin(s) {
+  if (s.omniscientSkin) return true;
+  const div = String(s.divineSpecialty || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^divine[_:-]/, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return [
+    'entite_omnisciente_ciel',
+    'entite_omnisciente',
+    'louis_omniscient',
+    'omniscient',
+    'omnisciente',
+    'ciel_omniscient'
+  ].includes(div);
+}
+
 function isSecretHandSkin(s) {
   if (s.secretSkin) return true;
   const div = String(s.divineSpecialty || '').trim().toLowerCase();
@@ -199,6 +217,49 @@ export function createHandSkinMaterials(rawSkin = {}) {
       }),
       padMat: new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.55 }),
       accentColor: '#fbbf24'
+    };
+  }
+
+  if (isOmniscientHandSkin(s)) {
+    return {
+      theme: 'entite_omnisciente_ciel',
+      rgbCycle: false,
+      cuffMat: new THREE.MeshStandardMaterial({
+        color: '#040610',
+        metalness: 0.95,
+        roughness: 0.1,
+        emissive: '#1e3a8a',
+        emissiveIntensity: 0.48
+      }),
+      palmMat: new THREE.MeshStandardMaterial({
+        color: '#080e24',
+        metalness: 0.92,
+        roughness: 0.14,
+        emissive: '#0369a1',
+        emissiveIntensity: 0.45
+      }),
+      fingerMat: new THREE.MeshStandardMaterial({
+        color: '#0c142e',
+        metalness: 0.88,
+        roughness: 0.16,
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.38
+      }),
+      trimMat: new THREE.MeshStandardMaterial({
+        color: '#fde047',
+        metalness: 0.96,
+        roughness: 0.08,
+        emissive: '#f59e0b',
+        emissiveIntensity: 2.2
+      }),
+      padMat: new THREE.MeshStandardMaterial({
+        color: '#03050c',
+        metalness: 0.78,
+        roughness: 0.28,
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.25
+      }),
+      accentColor: '#fde047'
     };
   }
 

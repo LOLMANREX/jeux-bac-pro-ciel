@@ -4,12 +4,16 @@ import { buildMetalPipeBatMesh } from './MetalPipeBat.js';
 import { getBattlePassTierSpec } from '../core/battlePassSkins.js';
 import {
   animateAvatarLimbs,
+  applyLouisOmniscientSkin,
   applySessionDivineSkin,
   attachRemoteVrVisuals,
   buildStudentAvatarMesh,
   createVoiceIndicatorSprite,
   disposeObject3D,
+  isLouisOmniscientSkinId,
   isUltimateSecretSkinId,
+  LOUIS_OMNISCIENT_SKIN,
+  LOUIS_OMNISCIENT_SKIN_ID,
   normalizeSkin,
   resolveAscensionSpecialty,
   ULTIMATE_SECRET_SKIN,
@@ -28,73 +32,86 @@ function makeStudentBadge(peer) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const isSecret = Boolean(
-    peer.skin?.secretSkin || isUltimateSecretSkinId(peer.skin?.divineSpecialty)
+  const isOmniscient = Boolean(
+    peer.skin?.omniscientSkin || isLouisOmniscientSkinId(peer.skin?.divineSpecialty)
   );
+  const isSecret =
+    !isOmniscient &&
+    Boolean(peer.skin?.secretSkin || isUltimateSecretSkinId(peer.skin?.divineSpecialty));
   const divineSpec =
-    !isSecret && peer.skin?.divineSpecialty
+    !isOmniscient && !isSecret && peer.skin?.divineSpecialty
       ? resolveAscensionSpecialty(peer.skin.divineSpecialty)
       : null;
   const bpSpec =
-    !isSecret && !divineSpec && peer.skin?.battlePassTier
+    !isOmniscient && !isSecret && !divineSpec && peer.skin?.battlePassTier
       ? getBattlePassTierSpec(peer.skin.battlePassTier)
       : null;
-  const accent = isSecret
-    ? ULTIMATE_SECRET_SKIN.primaryColor
-    : divineSpec
-      ? divineSpec.primaryColor
-      : bpSpec
-        ? bpSpec.accentColor || '#fbbf24'
-        : peer.color || '#22d3ee';
-  const borderCol = isSecret
-    ? '#e879f9'
-    : divineSpec || bpSpec
-      ? '#fde047'
-      : peer.diplomaEarned || peer.rank === 1
-        ? '#fbbf24'
-        : accent;
+  const accent = isOmniscient
+    ? LOUIS_OMNISCIENT_SKIN.primaryColor
+    : isSecret
+      ? ULTIMATE_SECRET_SKIN.primaryColor
+      : divineSpec
+        ? divineSpec.primaryColor
+        : bpSpec
+          ? bpSpec.accentColor || '#fbbf24'
+          : peer.color || '#22d3ee';
+  const borderCol = isOmniscient
+    ? '#fde047'
+    : isSecret
+      ? '#e879f9'
+      : divineSpec || bpSpec
+        ? '#fde047'
+        : peer.diplomaEarned || peer.rank === 1
+          ? '#fbbf24'
+          : accent;
 
-  ctx.fillStyle = isSecret
-    ? 'rgba(18, 8, 42, 0.94)'
-    : bpSpec
-      ? 'rgba(28, 18, 4, 0.94)'
-      : 'rgba(9, 15, 30, 0.9)';
+  ctx.fillStyle = isOmniscient
+    ? 'rgba(4, 8, 22, 0.96)'
+    : isSecret
+      ? 'rgba(18, 8, 42, 0.94)'
+      : bpSpec
+        ? 'rgba(28, 18, 4, 0.94)'
+        : 'rgba(9, 15, 30, 0.9)';
   ctx.strokeStyle = borderCol;
-  ctx.lineWidth = isSecret || bpSpec ? 5 : 4;
+  ctx.lineWidth = isOmniscient || isSecret || bpSpec ? 5 : 4;
   ctx.beginPath();
   ctx.roundRect(10, 10, 520, 132, 22);
   ctx.fill();
   ctx.stroke();
 
-  const rankText = isSecret
-    ? '🌌ULTIME'
-    : divineSpec
-      ? '⚡DIEU'
-      : bpSpec
-        ? `${bpSpec.icon}VIP`
-        : peer.rank
-          ? `#${peer.rank}`
-          : 'CIEL';
-  ctx.fillStyle = isSecret
-    ? '#e879f9'
-    : divineSpec || bpSpec
-      ? '#fde047'
-      : peer.rank === 1
-        ? '#fbbf24'
-        : peer.rank === 2
-          ? '#cbd5e1'
-          : peer.rank === 3
-            ? '#fb923c'
-            : accent;
+  const rankText = isOmniscient
+    ? '👁️OMNI'
+    : isSecret
+      ? '🌌ULTIME'
+      : divineSpec
+        ? '⚡DIEU'
+        : bpSpec
+          ? `${bpSpec.icon}VIP`
+          : peer.rank
+            ? `#${peer.rank}`
+            : 'CIEL';
+  ctx.fillStyle = isOmniscient
+    ? '#fde047'
+    : isSecret
+      ? '#e879f9'
+      : divineSpec || bpSpec
+        ? '#fde047'
+        : peer.rank === 1
+          ? '#fbbf24'
+          : peer.rank === 2
+            ? '#cbd5e1'
+            : peer.rank === 3
+              ? '#fb923c'
+              : accent;
   ctx.beginPath();
-  ctx.roundRect(24, 24, isSecret ? 86 : 72, 40, 10);
+  ctx.roundRect(24, 24, isOmniscient ? 90 : isSecret ? 86 : 72, 40, 10);
   ctx.fill();
 
-  ctx.fillStyle = '#0f172a';
-  ctx.font = isSecret ? '900 17px system-ui, sans-serif' : '800 20px system-ui, sans-serif';
+  ctx.fillStyle = isOmniscient ? '#040610' : '#0f172a';
+  ctx.font = isOmniscient || isSecret ? '900 17px system-ui, sans-serif' : '800 20px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(rankText, isSecret ? 67 : 60, 44);
+  ctx.fillText(rankText, isOmniscient ? 69 : isSecret ? 67 : 60, 44);
 
   const avgText = typeof peer.average === 'number' ? `${peer.average.toFixed(1)}/20` : '--/20';
   const avgColor =
@@ -116,28 +133,38 @@ function makeStudentBadge(peer) {
   ctx.font = 'bold 21px system-ui, sans-serif';
   ctx.fillText(avgText, 463, 44);
 
-  ctx.fillStyle = isSecret ? '#f5d0fe' : divineSpec || bpSpec ? '#fef08a' : '#f8fafc';
+  ctx.fillStyle = isOmniscient
+    ? '#fef9c3'
+    : isSecret
+      ? '#f5d0fe'
+      : divineSpec || bpSpec
+        ? '#fef08a'
+        : '#f8fafc';
   ctx.font = 'bold 28px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  const suffix = isSecret
-    ? ' 🌌👑'
-    : divineSpec
-      ? ` ⚡${divineSpec.icon}`
-      : bpSpec
-        ? ` ${bpSpec.icon}`
-        : peer.diplomaEarned
-          ? ' 🎓'
-          : '';
+  const suffix = isOmniscient
+    ? ' 👁️👑'
+    : isSecret
+      ? ' 🌌👑'
+      : divineSpec
+        ? ` ⚡${divineSpec.icon}`
+        : bpSpec
+          ? ` ${bpSpec.icon}`
+          : peer.diplomaEarned
+            ? ' 🎓'
+            : '';
   const nameLabel = `${peer.name}${suffix}`;
-  ctx.fillText(nameLabel.slice(0, 20), isSecret ? 260 : 253, 46, 290);
+  ctx.fillText(nameLabel.slice(0, 20), isOmniscient || isSecret ? 260 : 253, 46, 290);
 
-  const subRank = isSecret
-    ? 'Entité Quantique CIEL'
-    : divineSpec
-      ? `Dieu CIEL (${divineSpec.shortLabel})`
-      : bpSpec
-        ? `Passe VIP P.${bpSpec.tier}`
-        : peer.rankLabel || 'Apprenti CIEL';
+  const subRank = isOmniscient
+    ? 'Entité Omnisciente CIEL'
+    : isSecret
+      ? 'Entité Quantique CIEL'
+      : divineSpec
+        ? `Dieu CIEL (${divineSpec.shortLabel})`
+        : bpSpec
+          ? `Passe VIP P.${bpSpec.tier}`
+          : peer.rankLabel || 'Apprenti CIEL';
   const subTp = `${peer.completedCount || 0}/5 TPs`;
   const locText = peer.zoneLabel || 'U300';
   const actPart =
@@ -398,7 +425,9 @@ export class RemotePlayersManager {
       updateEffects: meshData.updateEffects,
       setCreatorAura: meshData.setCreatorAura,
       setDivineSpecialty: meshData.setDivineSpecialty,
+      setOmniscientSkin: meshData.setOmniscientSkin,
       setSecretSkin: meshData.setSecretSkin,
+      hasOmniscientSkin: meshData.hasOmniscientSkin,
       hasSecretSkin: meshData.hasSecretSkin,
       hasDivineSkin: meshData.hasDivineSkin,
       _walkPhase: 0,
@@ -487,7 +516,9 @@ export class RemotePlayersManager {
     peer.updateEffects = meshData.updateEffects;
     peer.setCreatorAura = meshData.setCreatorAura;
     peer.setDivineSpecialty = meshData.setDivineSpecialty;
+    peer.setOmniscientSkin = meshData.setOmniscientSkin;
     peer.setSecretSkin = meshData.setSecretSkin;
+    peer.hasOmniscientSkin = meshData.hasOmniscientSkin;
     peer.hasSecretSkin = meshData.hasSecretSkin;
     peer.hasDivineSkin = meshData.hasDivineSkin;
     peer.pipeObj = null;
@@ -503,6 +534,9 @@ export class RemotePlayersManager {
   setDivineSkin(id, specialtyInput) {
     const peer = this.peers.get(id);
     if (!peer) return null;
+    if (isLouisOmniscientSkinId(specialtyInput)) {
+      return this.setOmniscientSkin(id);
+    }
     if (isUltimateSecretSkinId(specialtyInput)) {
       return this.setSecretSkin(id);
     }
@@ -512,6 +546,16 @@ export class RemotePlayersManager {
     peer.rankLabel = `Dieu CIEL (${spec.shortLabel})`;
     this._refreshBadge(peer);
     return spec;
+  }
+
+  setOmniscientSkin(id) {
+    const peer = this.peers.get(id);
+    if (!peer) return null;
+    const nextSkin = applyLouisOmniscientSkin(peer.skin);
+    this.setSkin(id, nextSkin);
+    peer.rankLabel = 'Entité Omnisciente CIEL';
+    this._refreshBadge(peer);
+    return LOUIS_OMNISCIENT_SKIN;
   }
 
   setSecretSkin(id) {

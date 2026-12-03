@@ -4764,6 +4764,22 @@ body.vr-presenting .ascension-dialogue-overlay {
   box-shadow: 0 0 18px rgba(192, 132, 252, 0.55);
 }
 
+.divine-chip-omniscient.unlocked {
+  flex: 1 1 100%;
+  background: linear-gradient(135deg, rgba(4, 6, 16, 0.92), rgba(12, 74, 110, 0.78), rgba(180, 83, 9, 0.55));
+  border-color: #fde047;
+  color: #fef9c3;
+  font-weight: 900;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+}
+
+.divine-chip-omniscient.unlocked.active {
+  background: linear-gradient(135deg, #040610, #0284c7, #d97706) !important;
+  color: #fde047 !important;
+  border-color: #fef08a !important;
+  box-shadow: 0 0 20px rgba(253, 224, 71, 0.65), 0 0 14px rgba(56, 189, 248, 0.5);
+}
+
 .asc-collection-status {
   display: flex;
   flex-wrap: wrap;

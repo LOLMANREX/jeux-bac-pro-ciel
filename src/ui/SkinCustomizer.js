@@ -12,7 +12,11 @@ import {
   ASCENSION_SPECIALTIES,
   buildStudentAvatarMesh,
   disposeObject3D,
+  isCreatorLouis,
+  isLouisOmniscientSkinId,
   isUltimateSecretSkinId,
+  LOUIS_OMNISCIENT_SKIN,
+  LOUIS_OMNISCIENT_SKIN_ID,
   SKIN_OPTIONS,
   ULTIMATE_SECRET_SKIN,
   ULTIMATE_SECRET_SKIN_ID
@@ -31,6 +35,7 @@ export function pickRandomSkin() {
     skinTone: pick(SKIN_OPTIONS.skinTones),
     pantsColor: pick(SKIN_OPTIONS.pantsColors),
     divineSpecialty: null,
+    omniscientSkin: null,
     battlePassTier: null
   };
 }
@@ -54,6 +59,12 @@ export function getCasierDivineEntries(gameState = {}) {
       : []),
     ...(isYanfufuUsername(username) ? [YANFUFU_VIP_TIER] : [])
   ]);
+  const omniscientUnlocked = Boolean(
+    gameState.omniscientSkinUnlocked ||
+      gameState.account?.omniscientSkinUnlocked ||
+      gameState.profile?.omniscientSkinUnlocked ||
+      isCreatorLouis(username)
+  );
   const secretUnlocked = Boolean(
     gameState.secretSkinUnlocked ||
       gameState.account?.secretSkinUnlocked ||
@@ -61,10 +72,19 @@ export function getCasierDivineEntries(gameState = {}) {
       (ASCENSION_SPECIALTIES.length > 0 &&
         ASCENSION_SPECIALTIES.every((spec) => unlockedSet.has(spec.id)))
   );
-  const isSecretActive = Boolean(
-    secretUnlocked && (skin.secretSkin || isUltimateSecretSkinId(skin.divineSpecialty))
+  const isOmniscientActive = Boolean(
+    omniscientUnlocked && (skin.omniscientSkin || isLouisOmniscientSkinId(skin.divineSpecialty))
   );
-  const activeDivine = isSecretActive ? ULTIMATE_SECRET_SKIN_ID : skin.divineSpecialty || '';
+  const isSecretActive = Boolean(
+    !isOmniscientActive &&
+      secretUnlocked &&
+      (skin.secretSkin || isUltimateSecretSkinId(skin.divineSpecialty))
+  );
+  const activeDivine = isOmniscientActive
+    ? LOUIS_OMNISCIENT_SKIN_ID
+    : isSecretActive
+      ? ULTIMATE_SECRET_SKIN_ID
+      : skin.divineSpecialty || '';
   const rawBpSpec = !activeDivine
     ? getBattlePassTierSpec(skin.battlePassTier ?? gameState.selectedSkin)
     : null;
@@ -115,6 +135,17 @@ export function getCasierDivineEntries(gameState = {}) {
         title: LOCKED_SECRET_SKIN_LABEL
       };
 
+  const omniscientEntry = omniscientUnlocked
+    ? {
+        id: LOUIS_OMNISCIENT_SKIN_ID,
+        unlocked: true,
+        active: isOmniscientActive,
+        isOmniscient: true,
+        label: `${LOUIS_OMNISCIENT_SKIN.icon} ${LOUIS_OMNISCIENT_SKIN.shortLabel} (Louis)`,
+        title: `Skin Exclusif Créateur : ${LOUIS_OMNISCIENT_SKIN.label}`
+      }
+    : null;
+
   return {
     activeDivine,
     activeBattlePassTier,
@@ -122,6 +153,8 @@ export function getCasierDivineEntries(gameState = {}) {
     specialties,
     battlePassEntries,
     unlockedBattlePassTiers: unlockedBpTiers,
+    omniscientEntry,
+    omniscientUnlocked,
     secretEntry,
     secretUnlocked
   };
@@ -134,6 +167,9 @@ export function renderSkinControls(ids, gameState, onChanged) {
   if (divineEl) {
     const casier = getCasierDivineEntries(gameState);
     const stdBtn = `<button type="button" class="btn-chip divine-chip-std ${casier.standardActive ? 'active' : ''}" data-divine="standard">👕 Tenue Standard</button>`;
+    const omniBtn = casier.omniscientEntry
+      ? `<button type="button" class="btn-chip divine-chip-omniscient unlocked ${casier.omniscientEntry.active ? 'active' : ''}" data-divine="${casier.omniscientEntry.id}" title="${casier.omniscientEntry.title}">${casier.omniscientEntry.label}</button>`
+      : '';
     const vipBtns = casier.battlePassEntries
       .map(
         (entry) =>
@@ -151,7 +187,7 @@ export function renderSkinControls(ids, gameState, onChanged) {
     const secretBtn = sec.unlocked
       ? `<button type="button" class="btn-chip divine-chip-secret unlocked ${sec.active ? 'active' : ''}" data-divine="${sec.id}" title="${sec.title}">${sec.label}</button>`
       : `<button type="button" class="btn-chip divine-chip-secret locked" data-divine="${sec.id}" disabled title="${sec.title}">${sec.label}</button>`;
-    divineEl.innerHTML = stdBtn + vipBtns + specBtns + secretBtn;
+    divineEl.innerHTML = stdBtn + omniBtn + vipBtns + specBtns + secretBtn;
     divineEl.querySelectorAll('button:not([disabled])').forEach((btn) => {
       btn.addEventListener('click', () => {
         sfx.click();
