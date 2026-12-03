@@ -567,6 +567,28 @@ export const ARCADE_GAME_RULES = {
       { min: 900, coins: 32 },
       { min: 2048, coins: 45 }
     ]
+  },
+  pcb_defense: {
+    id: 'pcb_defense',
+    label: 'PCB Defense',
+    maxValidScore: 500000,
+    tiers: [
+      { min: 80, coins: 10 },
+      { min: 350, coins: 22 },
+      { min: 900, coins: 35 },
+      { min: 2000, coins: 45 }
+    ]
+  },
+  tank_arena: {
+    id: 'tank_arena',
+    label: 'Tank Arena',
+    maxValidScore: 50000,
+    tiers: [
+      { min: 50, coins: 10 },
+      { min: 150, coins: 22 },
+      { min: 300, coins: 35 },
+      { min: 600, coins: 45 }
+    ]
   }
 };
 

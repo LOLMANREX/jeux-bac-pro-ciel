@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import * as THREE from 'three';
 import { sfx } from '../src/core/audio.js';
 import {
+  ASSISTANT_QUICK_QUESTIONS,
   CIEL_OS_APPS,
   CIEL_OS_THEMES,
-  CielOsDesktop
+  CielOsDesktop,
+  MINESWEEPER_NUMBER_COLORS,
+  askCielAssistant
 } from '../src/minigames/CielOsDesktop.js';
 import {
   CIEL_OS_GAMES_CATALOG,
@@ -15,6 +20,8 @@ import {
   CyberSnakeGame,
   FlappyPacketGame,
   NetworkBreakoutGame,
+  PcbDefenseGame,
+  TankArenaGame,
   createCielOsGame
 } from '../src/minigames/CielOsGames.js';
 import { buildLabWorld } from '../src/world/LabBuilder.js';
@@ -153,7 +160,7 @@ test('CIEL OS Applications : Terminal CIEL (help, ping, matrix, whoami, hack, co
 });
 
 test('Mini-Jeu 1 — Cyber Snake : déplacement, nourriture, bonus turbo, portails vs murs, game over et reset', () => {
-  assert.equal(CIEL_OS_GAMES_CATALOG.length, 6);
+  assert.equal(CIEL_OS_GAMES_CATALOG.length, 8);
   let best = 0;
   const game = new CyberSnakeGame({
     onScoreChange: (_id, _score, hi) => {
@@ -600,5 +607,250 @@ test('v4.23 — Throttling intelligent des écrans CIEL OS, matrixAutoUpdate=fal
   } finally {
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;
+  }
+});
+
+test('v4.50 — Démineur : couleur du chiffre 6 cyan/turquoise (#06b6d4) distincte du 1', () => {
+  assert.equal(MINESWEEPER_NUMBER_COLORS[6], '#06b6d4');
+  assert.notEqual(MINESWEEPER_NUMBER_COLORS[6], MINESWEEPER_NUMBER_COLORS[1]);
+  assert.equal(CielMinesweeperGame.NUMBER_COLORS[6], '#06b6d4');
+  const game = new CielMinesweeperGame();
+  assert.equal(game.getNumberColor(6), '#06b6d4');
+  assert.notEqual(game.getNumberColor(6), game.getNumberColor(1));
+  const distinct = new Set(MINESWEEPER_NUMBER_COLORS.slice(1, 9));
+  assert.equal(distinct.size, 8);
+});
+
+test('v4.50 — PCB Defense : 4 tourelles améliorables, vagues, déblocage niveaux, Tech Lab et sauvegarde callback', () => {
+  const savedEvents = [];
+  const game = createCielOsGame('pcb_defense', {
+    onProgressSave: (ev) => {
+      savedEvents.push(ev);
+      return null;
+    }
+  });
+  assert.ok(game instanceof PcbDefenseGame);
+  assert.equal(game.selectedLevelId, 1);
+
+  game.energy = 800;
+  assert.equal(game.placeTurret('pad_1', 'resistor'), true);
+  assert.equal(game.placeTurret('pad_2', 'capacitor'), true);
+  assert.equal(game.placeTurret('pad_3', 'laser_diode'), true);
+  assert.equal(game.placeTurret('pad_4', 'fuse'), true);
+  assert.equal(game.turrets.size, 4);
+
+  assert.equal(game.upgradeTurret('pad_1'), true);
+  assert.equal(game.getTurretAtPad('pad_1').level, 2);
+
+  assert.equal(game.startNextWave(), true);
+  assert.equal(game.wave, 1);
+  assert.equal(game.waveActive, true);
+
+  for (let i = 0; i < 400 && game.waveActive; i++) {
+    game.update(0.05);
+  }
+  assert.equal(game.waveActive, false);
+  assert.ok(game.kills > 0);
+  assert.ok(game.score > 0);
+  assert.ok(savedEvents.some((e) => e.waveReached === 1 && e.runEnded === false));
+
+  assert.equal(game.sellTurret('pad_1'), true);
+  assert.equal(game.getTurretAtPad('pad_1'), null);
+
+  game.applyServerProgress({
+    bestWave: 10,
+    unlockedLevel: 3,
+    techPoints: 10,
+    claimedMilestones: [3, 5, 8, 10],
+    upgrades: { copper_power: 1 }
+  });
+  assert.equal(game.persistent.unlockedLevel, 3);
+  assert.equal(game.selectLevel(3), true);
+  assert.equal(game.selectedLevelId, 3);
+  assert.equal(game.purchasePermanentUpgrade('copper_power'), true);
+  assert.equal(game.persistent.upgrades.copper_power, 2);
+});
+
+test('v4.50 — Tank Arena : modes Solo & Multi 1v1, murs destructibles, rebond unique des obus et synchro serveur', () => {
+  const emittedEvents = [];
+  const game = createCielOsGame('tank_arena', {
+    playerName: 'Pilote_Test',
+    onTankArenaEvent: (ev) => emittedEvents.push(ev)
+  });
+  assert.ok(game instanceof TankArenaGame);
+  assert.equal(game.phase, 'menu');
+
+  assert.equal(game.startSolo(), true);
+  assert.equal(game.phase, 'playing');
+  assert.equal(game.mode, 'solo');
+
+  const xBefore = game.tanks.p1.x;
+  game.handleKeyDown('KeyD', 'd');
+  game.update(0.05);
+  game.handleKeyUp('KeyD', 'd');
+  assert.ok(game.tanks.p1.x > xBefore);
+
+  const desWall = game.walls.find((w) => w.destructible);
+  assert.ok(desWall);
+  const hpBefore = desWall.hp;
+  game.shells.push({
+    id: 'test_sh_1',
+    ownerSlot: 'p1',
+    x: desWall.x - 6,
+    y: desWall.y + desWall.h / 2,
+    vx: 250,
+    vy: 0,
+    bounces: 0,
+    maxBounces: 1,
+    remote: false
+  });
+  game.update(0.03);
+  assert.equal(desWall.hp, hpBefore - 1);
+  const trackedShell = game.shells.find((s) => s.id === 'test_sh_1');
+  assert.ok(trackedShell);
+  assert.equal(trackedShell.bounces, 1);
+
+  trackedShell.x = 8;
+  trackedShell.vx = -250;
+  game.update(0.03);
+  assert.equal(game.shells.some((s) => s.id === 'test_sh_1'), false);
+
+  game.tanks.p2.hp = 1;
+  game.shells.push({
+    id: 'test_sh_kill',
+    ownerSlot: 'p1',
+    x: game.tanks.p2.x - 10,
+    y: game.tanks.p2.y,
+    vx: 250,
+    vy: 0,
+    bounces: 0,
+    maxBounces: 1,
+    remote: false
+  });
+  game.update(0.04);
+  assert.equal(game.phase, 'ended');
+  assert.equal(game.winnerSlot, 'p1');
+  assert.ok(emittedEvents.some((e) => e.action === 'solo_end' && e.won === true));
+
+  game.startMultiQueue();
+  assert.equal(game.phase, 'queue');
+  assert.ok(emittedEvents.some((e) => e.action === 'join'));
+
+  game.handleServerEvent({
+    type: 'tank_arena_start',
+    matchId: 'tank_match_1',
+    slot: 'p2',
+    opponentName: 'Adversaire',
+    players: {
+      p1: { name: 'Adversaire', x: 70, y: 220, angle: 0, hp: 3 },
+      p2: { name: 'Pilote_Test', x: 490, y: 220, angle: Math.PI, hp: 3 }
+    },
+    walls: game.walls
+  });
+  assert.equal(game.phase, 'playing');
+  assert.equal(game.localSlot, 'p2');
+
+  game.handleServerEvent({
+    type: 'tank_arena_end',
+    matchId: 'tank_match_1',
+    winnerSlot: 'p2',
+    winnerName: 'Pilote_Test',
+    coinsEarned: 50,
+    hp: { p1: 0, p2: 2 }
+  });
+  assert.equal(game.phase, 'ended');
+  assert.equal(game.lastCoinsEarned, 50);
+});
+
+test('v4.50 — Assistant CIEL IA : base hors-ligne Bac Pro CIEL, calculs rapides, UI chat & zéro commentaire', () => {
+  assert.ok(ASSISTANT_QUICK_QUESTIONS.length >= 4);
+
+  const ipRes = askCielAssistant('Comment configurer un VLAN 802.1Q et IPv4 ?');
+  assert.equal(ipRes.ok, true);
+  assert.ok(ipRes.answer.includes('802.1Q') || ipRes.answer.includes('CIDR'));
+
+  const subnetCalc = askCielAssistant('192.168.10.0/24');
+  assert.equal(subnetCalc.matchedId, 'calc_ipv4');
+  assert.ok(subnetCalc.answer.includes('255.255.255.0'));
+  assert.ok(subnetCalc.answer.includes('254'));
+
+  const ohmRes = askCielAssistant('Quelle est la loi d’Ohm U=12 R=240 ?');
+  assert.equal(ohmRes.matchedId, 'calc_ohm');
+  assert.ok(ohmRes.answer.includes('0.0500 A'));
+
+  const debRes = askCielAssistant('Commandes Linux Debian apt et chmod');
+  assert.ok(debRes.answer.toLowerCase().includes('apt') || debRes.answer.toLowerCase().includes('ls'));
+
+  const fibRes = askCielAssistant('Différence fibre monomode et multimode');
+  assert.ok(fibRes.answer.toLowerCase().includes('monomode'));
+
+  const gameRes = askCielAssistant('Comment gagner des CIEL Coins dans le jeu ?');
+  assert.ok(gameRes.answer.includes('CIEL Coins'));
+
+  const os = new CielOsDesktop({ playerName: 'Nora_CIEL' });
+  assert.equal(os.openApp('assistant_ciel'), true);
+  assert.equal(os.activeAppId, 'assistant_ciel');
+  os.handleKeyDown('KeyV', 'v');
+  os.handleKeyDown('KeyL', 'l');
+  os.handleKeyDown('KeyA', 'a');
+  os.handleKeyDown('KeyN', 'n');
+  assert.equal(os.assistant.input, 'vlan');
+  os.handleKeyDown('Enter', 'Enter');
+  assert.equal(os.assistant.input, '');
+  assert.ok(os.assistant.messages.length >= 3);
+
+  const forbiddenPattern = new RegExp('for' + 'tin', 'i');
+  const filesToAudit = [
+    'src/core/pcbDefenseCatalog.js',
+    'src/minigames/PcbDefenseGame.js',
+    'src/minigames/TankArenaGame.js',
+    'src/minigames/CielAssistantApp.js',
+    'src/minigames/CielOsDesktop.js',
+    'src/minigames/CielOsGames.js',
+    'src/minigames/TouchTpHelpers.js',
+    'src/world/ShopCatalog.js',
+    'src/world/LabBuilder.js',
+    'src/core/gameState.js',
+    'src/core/network.js',
+    'src/main.js',
+    'server/store.js',
+    'server/index.js',
+    'server/wsHub.js',
+    'tests/ciel-os.test.js'
+  ];
+
+  const hasJsComment = (src) => {
+    let i = 0;
+    let inSingle = false;
+    let inDouble = false;
+    let inTemplate = false;
+    while (i < src.length) {
+      const c = src[i];
+      const next = src[i + 1];
+      if (inSingle) {
+        if (c === '\\') { i += 2; continue; }
+        if (c === "'") inSingle = false;
+      } else if (inDouble) {
+        if (c === '\\') { i += 2; continue; }
+        if (c === '"') inDouble = false;
+      } else if (inTemplate) {
+        if (c === '\\') { i += 2; continue; }
+        if (c === '`') inTemplate = false;
+      } else {
+        if (c === '/' && next === '/') return true;
+        if (c === '/' && next === '*') return true;
+        if (c === "'") inSingle = true;
+        else if (c === '"') inDouble = true;
+        else if (c === '`') inTemplate = true;
+      }
+      i += 1;
+    }
+    return false;
+  };
+
+  for (const rel of filesToAudit) {
+    const content = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.equal(hasJsComment(content), false, `Commentaire détecté dans ${rel}`);
+    assert.equal(forbiddenPattern.test(content), false, `Nom interdit détecté dans ${rel}`);
   }
 });

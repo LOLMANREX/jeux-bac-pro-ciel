@@ -1,5 +1,21 @@
 import { sfx } from '../core/audio.js';
-import { CIEL_OS_GAMES_CATALOG, createCielOsGame } from './CielOsGames.js';
+import {
+  ASSISTANT_QUICK_QUESTIONS,
+  CielAssistantState,
+  askCielAssistant
+} from './CielAssistantApp.js';
+import {
+  CIEL_OS_GAMES_CATALOG,
+  MINESWEEPER_NUMBER_COLORS,
+  createCielOsGame
+} from './CielOsGames.js';
+
+export {
+  ASSISTANT_QUICK_QUESTIONS,
+  CielAssistantState,
+  MINESWEEPER_NUMBER_COLORS,
+  askCielAssistant
+};
 
 export const CIEL_OS_THEMES = [
   {
@@ -70,7 +86,16 @@ export const CIEL_OS_APPS = [
     shortTitle: 'Scores Arcade',
     icon: '🏆',
     color: '#fbbf24',
-    desc: 'Meilleurs scores locaux et statistiques des 6 mini-jeux CIEL OS.'
+    desc: 'Meilleurs scores locaux et statistiques des mini-jeux CIEL OS.'
+  },
+  {
+    id: 'assistant_ciel',
+    kind: 'app',
+    title: 'Assistant CIEL',
+    shortTitle: 'Assistant IA',
+    icon: '🤖',
+    color: '#22d3ee',
+    desc: 'Assistant IA hors-ligne Bac Pro CIEL (IP/VLAN, Ohm, Linux Debian, Fibre) & aide du jeu.'
   }
 ];
 
@@ -109,6 +134,10 @@ function createStubContext2D() {
     globalAlpha: 1,
     save: noop,
     restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: noop,
+    setTransform: noop,
     clip: noop,
     clearRect: noop,
     fillRect: noop,
@@ -144,6 +173,31 @@ function roundRect(ctx, x, y, w, h, r = 8) {
   ctx.closePath();
 }
 
+function wrapCanvasText(ctx, text, maxWidth) {
+  const paragraphs = String(text || '').split('\n');
+  const lines = [];
+  for (const para of paragraphs) {
+    if (!para) {
+      lines.push('');
+      continue;
+    }
+    const words = para.split(/\s+/);
+    let current = '';
+    for (const w of words) {
+      const candidate = current ? `${current} ${w}` : w;
+      const width = ctx ? ctx.measureText(candidate).width : candidate.length * 7;
+      if (width > maxWidth && current) {
+        lines.push(current);
+        current = w;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
+
 function readStorageJson(key, fallback) {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -175,6 +229,9 @@ export class CielOsDesktop {
     this.onToggleComfort = options.onToggleComfort || null;
     this.onChange = options.onChange || null;
     this.onGameFinished = options.onGameFinished || null;
+    this.onPcbDefenseSave = options.onPcbDefenseSave || null;
+    this.onTankArenaEvent = options.onTankArenaEvent || null;
+    this.pcbDefenseProgress = options.pcbDefenseProgress || null;
     this.coins = Math.max(0, Math.floor(Number(options.coins) || 0));
     this.coinToast = null;
 
@@ -213,22 +270,12 @@ export class CielOsDesktop {
     this.textureUploadCount = 0;
 
     const savedScores = readStorageJson('ciel_os_high_scores', {});
-    this.highScores = {
-      snake: Number(savedScores?.snake) || 0,
-      minesweeper: Number(savedScores?.minesweeper) || 0,
-      tetris: Number(savedScores?.tetris) || 0,
-      breakout: Number(savedScores?.breakout) || 0,
-      flappy: Number(savedScores?.flappy) || 0,
-      game2048: Number(savedScores?.game2048) || 0
-    };
-    this.gamesPlayed = {
-      snake: 0,
-      minesweeper: 0,
-      tetris: 0,
-      breakout: 0,
-      flappy: 0,
-      game2048: 0
-    };
+    this.highScores = {};
+    this.gamesPlayed = {};
+    for (const g of CIEL_OS_GAMES_CATALOG) {
+      this.highScores[g.id] = Number(savedScores?.[g.id]) || 0;
+      this.gamesPlayed[g.id] = 0;
+    }
 
     this.windows = new Map();
     this.windowOrder = [];
@@ -249,6 +296,7 @@ export class CielOsDesktop {
       typeof savedNote === 'string' && savedNote.length > 0
         ? savedNote
         : NOTEPAD_TEMPLATES[0].text;
+    this.assistant = new CielAssistantState(this.playerName);
 
     this.hitBoxes = [];
     this.activeGameRect = null;
@@ -283,8 +331,35 @@ export class CielOsDesktop {
     const clean = String(name || '').trim() || 'Eleve_CIEL';
     if (clean !== this.playerName) {
       this.playerName = clean;
+      if (this.assistant) {
+        this.assistant.playerName = clean;
+      }
+      const tankGame = this.gameInstances.get('tank_arena');
+      if (tankGame) {
+        tankGame.playerName = clean;
+      }
       this.dirty = true;
     }
+  }
+
+  setPcbDefenseProgress(progress) {
+    this.pcbDefenseProgress = progress || null;
+    const pcbGame = this.gameInstances.get('pcb_defense');
+    if (pcbGame && progress) {
+      pcbGame.applyServerProgress?.(progress);
+      this.dirty = true;
+      this.redraw();
+    }
+  }
+
+  handleTankArenaServerEvent(msg) {
+    const tankGame = this._getOrCreateGame('tank_arena');
+    const handled = tankGame?.handleServerEvent?.(msg);
+    if (handled) {
+      this.dirty = true;
+      this.redraw();
+    }
+    return Boolean(handled);
   }
 
   setCoins(coins) {
@@ -341,6 +416,17 @@ export class CielOsDesktop {
     if (!this.gameInstances.has(gameId)) {
       const inst = createCielOsGame(gameId, {
         initialHighScore: this.highScores[gameId] || 0,
+        playerName: this.playerName,
+        pcbDefenseProgress: this.pcbDefenseProgress,
+        onProgressSave: (payload) => {
+          if (typeof this.onPcbDefenseSave === 'function') {
+            return this.onPcbDefenseSave({ ...payload, desktop: this });
+          }
+          return null;
+        },
+        onTankArenaEvent: (payload) => {
+          this.onTankArenaEvent?.({ ...payload, desktop: this });
+        },
         onScoreChange: (id, score, high) => {
           const prevHigh = this.highScores[id] || 0;
           if (high > prevHigh || score > prevHigh) {
@@ -437,6 +523,10 @@ export class CielOsDesktop {
       const mineGame = this.gameInstances.get('minesweeper');
       mineGame?.saveInProgressSnapshot?.();
     }
+    if (appId === 'tank_arena') {
+      const tankGame = this.gameInstances.get('tank_arena');
+      tankGame?.leaveMultiIfActive?.();
+    }
     this.windows.delete(appId);
     this.windowOrder = this.windowOrder.filter((id) => id !== appId);
     this._recomputeActiveWindow();
@@ -508,7 +598,7 @@ export class CielOsDesktop {
         '  hack              : Lancer l’audit cyber éthique sur le serveur pédagogique',
         '  cowsay [texte]    : Faire parler la mascotte ASCII du plateau U300',
         '  ipconfig / ip     : Afficher la configuration VLAN du poste',
-        '  scores            : Afficher les records des 6 mini-jeux d’arcade',
+        '  scores            : Afficher les records des mini-jeux d’arcade',
         '  clear             : Effacer l’écran du terminal'
       ];
     } else if (cmd === 'clear' || cmd === 'cls') {
@@ -616,6 +706,12 @@ export class CielOsDesktop {
       this.setNotepadText((this.notepadText + str).slice(0, 1200));
       return true;
     }
+    if (this.activeAppId === 'assistant_ciel') {
+      this.assistant.input = (this.assistant.input + str).slice(0, 120);
+      this.dirty = true;
+      this.redraw();
+      return true;
+    }
     return false;
   }
 
@@ -630,7 +726,24 @@ export class CielOsDesktop {
       this.setNotepadText(this.notepadText.slice(0, -1));
       return true;
     }
+    if (this.activeAppId === 'assistant_ciel') {
+      this.assistant.input = this.assistant.input.slice(0, -1);
+      this.dirty = true;
+      this.redraw();
+      return true;
+    }
     return false;
+  }
+
+  askAssistant(text = this.assistant?.input) {
+    if (!this.assistant) return null;
+    const res = this.assistant.submitQuestion(text);
+    if (res) {
+      sfx.arcadeBeep?.(660, 0.04, 'sine');
+      this.dirty = true;
+      this.redraw();
+    }
+    return res;
   }
 
   handleKeyDown(code, key = '') {
@@ -676,6 +789,30 @@ export class CielOsDesktop {
         if (key && key.length === 1) {
           return this.appendTextToActiveApp(key);
         }
+      }
+
+      if (this.activeAppId === 'assistant_ciel') {
+        if (code === 'Enter' || code === 'NumpadEnter') {
+          this.askAssistant(this.assistant.input);
+          return true;
+        }
+        if (code === 'Backspace') {
+          return this.backspaceActiveApp();
+        }
+        if (key && key.length === 1 && !['\r', '\n'].includes(key)) {
+          return this.appendTextToActiveApp(key);
+        }
+      }
+    }
+    return false;
+  }
+
+  handleKeyUp(code, key = '') {
+    if (this.activeAppId && this.windows.get(this.activeAppId) && !this.windows.get(this.activeAppId).minimized) {
+      const win = this.windows.get(this.activeAppId);
+      if (win.kind === 'game') {
+        const game = this._getOrCreateGame(win.appId);
+        return Boolean(game.handleKeyUp?.(code, key));
       }
     }
     return false;
@@ -1096,6 +1233,7 @@ export class CielOsDesktop {
               this.backspaceActiveApp();
             } else if (k === '↵') {
               if (this.activeAppId === 'terminal') this.executeTerminalCommand(this.terminalInput);
+              else if (this.activeAppId === 'assistant_ciel') this.askAssistant(this.assistant.input);
               else this.appendTextToActiveApp('\n');
             } else {
               this.appendTextToActiveApp(this.keyboardShift ? k.toUpperCase() : k);
@@ -1294,7 +1432,7 @@ export class CielOsDesktop {
         ctx.fillText(`🏆 PALMARÈS ARCADE LOCAL — ${this.playerName}`, bodyRect.x + 16, bodyRect.y + 24);
         ctx.fillStyle = '#38bdf8';
         ctx.font = 'bold 14px system-ui, sans-serif';
-        ctx.fillText(`Score Cumulé : ${totalPts} pts • 6 Mini-Jeux Intégrés`, bodyRect.x + 16, bodyRect.y + 44);
+        ctx.fillText(`Score Cumulé : ${totalPts} pts • ${CIEL_OS_GAMES_CATALOG.length} Mini-Jeux Intégrés`, bodyRect.x + 16, bodyRect.y + 44);
       }
 
       this._drawBtn('scores_reset_all', bodyRect.x + bodyRect.w - 154, bodyRect.y + 10, 142, 34, '🔄 Réinitialiser', {
@@ -1303,8 +1441,8 @@ export class CielOsDesktop {
         onClick: () => this.resetHighScores()
       });
 
-      const startY = bodyRect.y + 66;
-      const rowH = Math.floor((bodyRect.h - 70) / CIEL_OS_GAMES_CATALOG.length) - 4;
+      const startY = bodyRect.y + 64;
+      const rowH = Math.max(36, Math.floor((bodyRect.h - 68) / CIEL_OS_GAMES_CATALOG.length) - 4);
       CIEL_OS_GAMES_CATALOG.forEach((g, idx) => {
         const ry = startY + idx * (rowH + 4);
         const hi = this.highScores[g.id] || 0;
@@ -1318,24 +1456,163 @@ export class CielOsDesktop {
           ctx.stroke();
 
           ctx.fillStyle = '#f8fafc';
-          ctx.font = 'bold 16px system-ui, sans-serif';
+          ctx.font = 'bold 14px system-ui, sans-serif';
           ctx.fillText(`${g.icon}  ${g.title}`, bodyRect.x + 14, ry + rowH / 2 + 5);
 
           ctx.fillStyle = '#fbbf24';
-          ctx.font = 'bold 16px monospace';
+          ctx.font = 'bold 14px monospace';
           ctx.fillText(`${hi} pts`, bodyRect.x + 280, ry + rowH / 2 + 5);
 
           ctx.fillStyle = '#6ee7b7';
-          ctx.font = 'bold 13px system-ui, sans-serif';
+          ctx.font = 'bold 12px system-ui, sans-serif';
           ctx.fillText(badge, bodyRect.x + 410, ry + rowH / 2 + 5);
         }
 
-        this._drawBtn(`scores_play_${g.id}`, bodyRect.x + bodyRect.w - 126, ry + 6, 114, rowH - 12, '▶ Jouer', {
+        this._drawBtn(`scores_play_${g.id}`, bodyRect.x + bodyRect.w - 122, ry + 5, 110, rowH - 10, '▶ Jouer', {
           primary: true,
-          fontSize: 13,
+          fontSize: 12,
           onClick: () => this.openApp(g.id)
         });
       });
+      return;
+    }
+
+    if (win.appId === 'assistant_ciel') {
+      const kbdH = this.virtualKeyboardOpen ? 144 : 0;
+      const headerH = 38;
+      const quickH = 34;
+      const inputH = 38;
+      const chatH = Math.max(120, bodyRect.h - headerH - quickH - inputH - kbdH - 16);
+
+      if (ctx) {
+        roundRect(ctx, bodyRect.x, bodyRect.y, bodyRect.w, headerH, 8);
+        ctx.fillStyle = 'rgba(8, 47, 73, 0.72)';
+        ctx.fill();
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.fillStyle = '#67e8f9';
+        ctx.font = 'bold 14px system-ui, sans-serif';
+        ctx.fillText('🤖 Assistant CIEL IA • Base Bac Pro CIEL & Jeu (100 % Hors-Ligne)', bodyRect.x + 12, bodyRect.y + 24);
+      }
+
+      this._drawBtn('assist_scroll_up', bodyRect.x + bodyRect.w - 166, bodyRect.y + 5, 34, 28, '▲', {
+        fontSize: 12,
+        onClick: () => {
+          this.assistant.scroll(1);
+          sfx.osClick?.();
+        }
+      });
+      this._drawBtn('assist_scroll_down', bodyRect.x + bodyRect.w - 128, bodyRect.y + 5, 34, 28, '▼', {
+        fontSize: 12,
+        onClick: () => {
+          this.assistant.scroll(-1);
+          sfx.osClick?.();
+        }
+      });
+      this._drawBtn('assist_clear', bodyRect.x + bodyRect.w - 88, bodyRect.y + 5, 82, 28, '🗑️ Effacer', {
+        danger: true,
+        fontSize: 11,
+        onClick: () => {
+          this.assistant.clearHistory();
+          sfx.osClick?.();
+        }
+      });
+
+      const chatY = bodyRect.y + headerH + 6;
+      if (ctx) {
+        roundRect(ctx, bodyRect.x, chatY, bodyRect.w, chatH, 8);
+        ctx.fillStyle = '#030816';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+
+        ctx.save();
+        roundRect(ctx, bodyRect.x + 2, chatY + 2, bodyRect.w - 4, chatH - 4, 6);
+        ctx.clip();
+
+        const msgs = this.assistant.messages;
+        const endIdx = Math.max(0, msgs.length - this.assistant.scrollOffset);
+        const visibleMsgs = msgs.slice(Math.max(0, endIdx - 6), endIdx);
+        let drawY = chatY + chatH - 10;
+
+        for (let i = visibleMsgs.length - 1; i >= 0; i--) {
+          const m = visibleMsgs[i];
+          const isUser = m.role === 'user';
+          const boxW = Math.min(bodyRect.w - 76, 610);
+          ctx.font = '13px system-ui, sans-serif';
+          const textLines = wrapCanvasText(ctx, m.text, boxW - 24);
+          const boxH = 26 + textLines.length * 17 + 8;
+          const bx = isUser ? bodyRect.x + bodyRect.w - boxW - 12 : bodyRect.x + 12;
+          const by = drawY - boxH;
+          if (by + boxH < chatY) break;
+
+          roundRect(ctx, bx, by, boxW, boxH, 8);
+          ctx.fillStyle = isUser ? 'rgba(2, 132, 199, 0.34)' : 'rgba(15, 23, 42, 0.94)';
+          ctx.fill();
+          ctx.strokeStyle = isUser ? '#38bdf8' : '#22d3ee';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          ctx.fillStyle = isUser ? '#bae6fd' : '#22d3ee';
+          ctx.font = 'bold 11px system-ui, sans-serif';
+          ctx.fillText(String(m.title || '').slice(0, 66), bx + 12, by + 16);
+
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '13px system-ui, sans-serif';
+          textLines.forEach((ln, lIdx) => {
+            ctx.fillText(ln, bx + 12, by + 35 + lIdx * 17);
+          });
+
+          drawY = by - 8;
+        }
+        ctx.restore();
+      }
+
+      const quickY = chatY + chatH + 5;
+      const qw = Math.floor((bodyRect.w - (ASSISTANT_QUICK_QUESTIONS.length - 1) * 5) / ASSISTANT_QUICK_QUESTIONS.length);
+      ASSISTANT_QUICK_QUESTIONS.forEach((q, idx) => {
+        this._drawBtn(`assist_quick_${q.id}`, bodyRect.x + idx * (qw + 5), quickY, qw, quickH - 4, q.label, {
+          fontSize: 11,
+          onClick: () => this.askAssistant(q.prompt)
+        });
+      });
+
+      const inputY = quickY + quickH;
+      if (ctx) {
+        roundRect(ctx, bodyRect.x, inputY, bodyRect.w - 220, inputH - 2, 8);
+        ctx.fillStyle = '#071224';
+        ctx.fill();
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = this.assistant.input ? '#f8fafc' : '#64748b';
+        ctx.font = '14px system-ui, sans-serif';
+        const preview = this.assistant.input
+          ? `${this.assistant.input}_`
+          : 'Posez une question Bac Pro CIEL ou jeu...';
+        ctx.fillText(preview.slice(0, 62), bodyRect.x + 12, inputY + 23);
+      }
+
+      this._drawBtn('assist_kbd_toggle', bodyRect.x + bodyRect.w - 212, inputY, 102, inputH - 2, '⌨️ Clavier', {
+        active: this.virtualKeyboardOpen,
+        fontSize: 12,
+        onClick: () => {
+          this.virtualKeyboardOpen = !this.virtualKeyboardOpen;
+          sfx.osClick?.();
+        }
+      });
+      this._drawBtn('assist_send_btn', bodyRect.x + bodyRect.w - 104, inputY, 104, inputH - 2, 'Envoyer ↵', {
+        primary: true,
+        fontSize: 12,
+        onClick: () => this.askAssistant(this.assistant.input)
+      });
+
+      if (this.virtualKeyboardOpen) {
+        this._drawVirtualKeyboard(bodyRect.x, inputY + inputH + 2, bodyRect.w, kbdH - 4);
+      }
+      return;
     }
   }
 
@@ -1344,7 +1621,8 @@ export class CielOsDesktop {
     const ctx = this.ctx;
     const mx = 12;
     const mw = 350;
-    const mh = 456;
+    const rowStep = 34;
+    const mh = Math.min(H - 60, 64 + CIEL_OS_APPS.length * rowStep + 52);
     const my = H - 52 - mh;
 
     if (ctx) {
@@ -1367,15 +1645,15 @@ export class CielOsDesktop {
     }
 
     CIEL_OS_APPS.forEach((app, idx) => {
-      const ry = my + 66 + idx * 36;
-      this._drawBtn(`start_app_${app.id}`, mx + 12, ry, mw - 24, 32, `${app.icon}  ${app.title}`, {
+      const ry = my + 64 + idx * rowStep;
+      this._drawBtn(`start_app_${app.id}`, mx + 12, ry, mw - 24, 30, `${app.icon}  ${app.title}`, {
         align: 'left',
-        fontSize: 14,
+        fontSize: 13,
         onClick: () => this.openApp(app.id)
       });
     });
 
-    const botY = my + mh - 46;
+    const botY = my + mh - 44;
     this._drawBtn('start_lock', mx + 12, botY, 156, 34, '🔒 Verrouiller', {
       fontSize: 13,
       onClick: () => this.lockSession()
@@ -1422,7 +1700,7 @@ export class CielOsDesktop {
 
         ctx.fillStyle = '#94a3b8';
         ctx.font = '15px system-ui, sans-serif';
-        ctx.fillText(`${this.stationLabel} • 6 Mini-Jeux & Utilitaires CIEL`, W / 2, H / 2 + 2);
+        ctx.fillText(`${this.stationLabel} • ${CIEL_OS_GAMES_CATALOG.length} Mini-Jeux & Utilitaires CIEL`, W / 2, H / 2 + 2);
         ctx.textAlign = 'left';
       }
 

@@ -35,6 +35,14 @@ import {
   getFormativeTpById,
   sanitizeFormativeAnswers
 } from '../src/core/formativeCatalog.js';
+import {
+  PCB_PERMANENT_UPGRADES,
+  PCB_WAVE_MILESTONES,
+  computeUnlockedPcbLevel,
+  createDefaultPcbDefenseState,
+  getPcbUpgradeCost,
+  normalizePcbDefenseState
+} from '../src/core/pcbDefenseCatalog.js';
 
 export const TP_IDS = ['oscilloscope', 'soldering', 'electronics', 'antivirus', 'vmvlan'];
 
@@ -488,6 +496,8 @@ export class GameStore {
     this._arcadeClaimHistory = new Map();
     this._survivalMatchClaimed = new Map();
     this._combatMatchClaimed = new Map();
+    this._pcbClaimHistory = new Map();
+    this._tankArenaClaimed = new Map();
     this.migratedToV411 = false;
     if (this.accountsFilePath || this.dbFilePath) {
       this._load();
@@ -545,6 +555,7 @@ export class GameStore {
       base.formativeProgress,
       base.formativeRewardedTps
     );
+    const pcbDefense = normalizePcbDefenseState(base.pcbDefense);
 
     const rawEqSkin = base.equippedSkin || avatarCustomization.shopSkinId || null;
     const equippedSkin =
@@ -727,6 +738,7 @@ export class GameStore {
       arcadeHighScores,
       formativeProgress,
       formativeRewardedTps,
+      pcbDefense,
       selectedSkin,
       avatarCustomization,
       xp,
@@ -764,6 +776,7 @@ export class GameStore {
       arcadeHighScores: { ...norm.arcadeHighScores },
       formativeProgress: norm.formativeProgress,
       formativeRewardedTps: [...norm.formativeRewardedTps],
+      pcbDefense: normalizePcbDefenseState(norm.pcbDefense),
       selectedSkin: norm.selectedSkin,
       avatarCustomization: { ...norm.avatarCustomization },
       xp: norm.xp,
@@ -802,6 +815,7 @@ export class GameStore {
         arcadeHighScores: norm.arcadeHighScores,
         formativeProgress: norm.formativeProgress,
         formativeRewardedTps: norm.formativeRewardedTps,
+        pcbDefense: normalizePcbDefenseState(norm.pcbDefense),
         selectedSkin: norm.selectedSkin,
         avatarCustomization: norm.avatarCustomization,
         xp: norm.xp,
@@ -949,6 +963,22 @@ export class GameStore {
     );
     existing.formativeProgress = syncedFormative.formativeProgress;
     existing.formativeRewardedTps = syncedFormative.formativeRewardedTps;
+    const prevPcb = normalizePcbDefenseState(existing.pcbDefense);
+    const nextPcb = normalizePcbDefenseState(normPlayer.pcbDefense);
+    const mergedPcbUpgrades = {};
+    for (const k of Object.keys(PCB_PERMANENT_UPGRADES)) {
+      mergedPcbUpgrades[k] = Math.max(prevPcb.upgrades[k] || 0, nextPcb.upgrades[k] || 0);
+    }
+    const mergedBestWave = Math.max(prevPcb.bestWave, nextPcb.bestWave);
+    existing.pcbDefense = normalizePcbDefenseState({
+      bestWave: mergedBestWave,
+      unlockedLevel: Math.max(prevPcb.unlockedLevel, nextPcb.unlockedLevel),
+      techPoints: nextPcb.techPoints,
+      totalRuns: Math.max(prevPcb.totalRuns, nextPcb.totalRuns),
+      totalKills: Math.max(prevPcb.totalKills, nextPcb.totalKills),
+      claimedMilestones: [...prevPcb.claimedMilestones, ...nextPcb.claimedMilestones],
+      upgrades: mergedPcbUpgrades
+    });
     existing.selectedSkin = selectedSkin;
     existing.avatarCustomization = nextAvatarCustom;
     existing.xp = normPlayer.xp;
@@ -992,6 +1022,7 @@ export class GameStore {
       base.formativeProgress,
       base.formativeRewardedTps
     );
+    const pcbDefense = normalizePcbDefenseState(base.pcbDefense);
 
     const rawEqSkin = base.equippedSkin || skin.shopSkinId || null;
     const equippedSkin =
@@ -1154,6 +1185,7 @@ export class GameStore {
       arcadeHighScores,
       formativeProgress,
       formativeRewardedTps,
+      pcbDefense,
       selectedSkin,
       avatarCustomization: { ...skin },
       tpScores: { ...grades },
@@ -1361,6 +1393,7 @@ export class GameStore {
       arcadeHighScores: { ...norm.arcadeHighScores },
       formativeProgress: norm.formativeProgress,
       formativeRewardedTps: [...norm.formativeRewardedTps],
+      pcbDefense: normalizePcbDefenseState(norm.pcbDefense),
       unlockedDivineSkins: [...norm.unlockedDivineSkins],
       secretSkinUnlocked: norm.secretSkinUnlocked,
       omniscientSkinUnlocked: Boolean(norm.omniscientSkinUnlocked),
@@ -1482,6 +1515,7 @@ export class GameStore {
       selectedSkin: yanSpec ? yanSpec.id : 'standard',
       avatarCustomization: customSkin,
       xp: 0,
+      pcbDefense: createDefaultPcbDefenseState(),
       bestTimes: {},
       questAccepted: false,
       ascensionTriggered: false,
@@ -2700,6 +2734,239 @@ export class GameStore {
     };
   }
 
+  recordPcbDefenseProgress(
+    target,
+    { waveReached = 0, level = 1, kills = 0, runEnded = false, purchaseUpgrade = null } = {}
+  ) {
+    const cleanWave = Math.floor(Number(waveReached) || 0);
+    const cleanLevel = Math.floor(Number(level) || 1);
+    const cleanKills = Math.floor(Number(kills) || 0);
+    if (
+      !Number.isFinite(cleanWave) ||
+      cleanWave < 0 ||
+      cleanWave > 100 ||
+      !Number.isFinite(cleanLevel) ||
+      cleanLevel < 1 ||
+      cleanLevel > 3 ||
+      !Number.isFinite(cleanKills) ||
+      cleanKills < 0 ||
+      cleanKills > 5000
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Progression PCB Defense invalide ou hors limites.'
+      };
+    }
+
+    const accKey = this._findAccountKey(target);
+    const existingAcc = accKey ? this.accounts.get(accKey) : null;
+    const name = existingAcc ? existingAcc.username : sanitizeName(target);
+    const key = name.toLowerCase();
+
+    const now = Date.now();
+    const recentSaves = (this._pcbClaimHistory.get(key) || []).filter((ts) => ts >= now - 30000);
+    if (recentSaves.length >= 30) {
+      this._pcbClaimHistory.set(key, recentSaves);
+      return {
+        ok: false,
+        status: 429,
+        error: 'Trop de sauvegardes PCB Defense en peu de temps.'
+      };
+    }
+    recentSaves.push(now);
+    this._pcbClaimHistory.set(key, recentSaves);
+
+    this.getOrCreatePlayer(name);
+    const player = this._normalizePlayer(this.data.players[key], name);
+    if (existingAcc) {
+      if (Number(existingAcc.coins) > Number(player.coins || 0)) {
+        player.coins = Math.floor(Number(existingAcc.coins));
+      }
+      if (Number(existingAcc.xp) > Number(player.xp || 0)) {
+        player.xp = Math.round(Number(existingAcc.xp));
+      }
+    }
+
+    const accPcb = existingAcc ? normalizePcbDefenseState(existingAcc.pcbDefense) : createDefaultPcbDefenseState();
+    const curPcb = normalizePcbDefenseState(player.pcbDefense);
+    const mergedUpgrades = {};
+    for (const uKey of Object.keys(PCB_PERMANENT_UPGRADES)) {
+      mergedUpgrades[uKey] = Math.max(accPcb.upgrades[uKey] || 0, curPcb.upgrades[uKey] || 0);
+    }
+    const pcb = normalizePcbDefenseState({
+      bestWave: Math.max(accPcb.bestWave, curPcb.bestWave),
+      unlockedLevel: Math.max(accPcb.unlockedLevel, curPcb.unlockedLevel),
+      techPoints: Math.max(accPcb.techPoints, curPcb.techPoints),
+      totalRuns: Math.max(accPcb.totalRuns, curPcb.totalRuns),
+      totalKills: Math.max(accPcb.totalKills, curPcb.totalKills),
+      claimedMilestones: [...accPcb.claimedMilestones, ...curPcb.claimedMilestones],
+      upgrades: mergedUpgrades
+    });
+
+    const prevBestWave = pcb.bestWave;
+    if (cleanWave > pcb.bestWave) {
+      pcb.bestWave = cleanWave;
+    }
+    pcb.unlockedLevel = computeUnlockedPcbLevel(pcb.bestWave, pcb.unlockedLevel);
+
+    let techPointsEarned = Math.max(0, pcb.bestWave - prevBestWave) * 2;
+    if (runEnded) {
+      pcb.totalRuns += 1;
+      pcb.totalKills = Math.min(999999, pcb.totalKills + cleanKills);
+      const runTp = Math.min(20, cleanWave);
+      techPointsEarned += runTp;
+    }
+    pcb.techPoints = Math.min(9999, pcb.techPoints + techPointsEarned);
+
+    let upgradedId = null;
+    if (purchaseUpgrade) {
+      const cleanUpId = String(purchaseUpgrade).trim();
+      const spec = PCB_PERMANENT_UPGRADES[cleanUpId];
+      if (!spec) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Amélioration PCB Defense inconnue.'
+        };
+      }
+      const curLvl = pcb.upgrades[cleanUpId] || 0;
+      const cost = getPcbUpgradeCost(cleanUpId, curLvl);
+      if (cost === null) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Amélioration déjà au niveau maximum.'
+        };
+      }
+      if (pcb.techPoints < cost) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Points Tech insuffisants (${cost} PT requis).`
+        };
+      }
+      pcb.techPoints -= cost;
+      pcb.upgrades[cleanUpId] = curLvl + 1;
+      upgradedId = cleanUpId;
+    }
+
+    let coinsEarned = 0;
+    const newMilestones = [];
+    for (const milestone of PCB_WAVE_MILESTONES) {
+      if (cleanWave >= milestone.wave && !pcb.claimedMilestones.includes(milestone.wave)) {
+        pcb.claimedMilestones.push(milestone.wave);
+        coinsEarned += milestone.coins;
+        newMilestones.push(milestone);
+      }
+    }
+    pcb.claimedMilestones.sort((a, b) => a - b);
+
+    const xpEarned = coinsEarned * 2;
+    player.coins = Math.max(0, (player.coins || 0) + coinsEarned);
+    player.xp = Math.max(0, (player.xp || 0) + xpEarned);
+    player.pcbDefense = normalizePcbDefenseState(pcb);
+    player.updatedAt = new Date().toISOString();
+    this.data.players[key] = player;
+    this._syncAccountFromPlayer(player);
+    this._save();
+
+    const profile = this.getPublicProfile(key);
+    const account = this.getPublicAccount(key);
+    return {
+      ok: true,
+      status: 200,
+      pcbDefense: profile.pcbDefense,
+      newMilestones,
+      coinsEarned,
+      xpEarned,
+      techPointsEarned,
+      upgradedId,
+      coins: profile.coins,
+      xp: profile.xp,
+      profile,
+      account
+    };
+  }
+
+  recordTankArenaReward(target, { won = false, mode = 'solo', matchId = null } = {}) {
+    const cleanMode = mode === 'multi' ? 'multi' : 'solo';
+    const accKey = this._findAccountKey(target);
+    const existingAcc = accKey ? this.accounts.get(accKey) : null;
+    const name = existingAcc ? existingAcc.username : sanitizeName(target);
+    const key = name.toLowerCase();
+    const now = Date.now();
+    let tracker = this._tankArenaClaimed.get(key);
+    if (!tracker) {
+      tracker = { matchIds: new Set(), timestamps: [] };
+      this._tankArenaClaimed.set(key, tracker);
+    }
+    tracker.timestamps = tracker.timestamps.filter((ts) => ts >= now - 60000);
+    if (tracker.timestamps.length >= 12) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Trop de récompenses Tank Arena réclamées en peu de temps.'
+      };
+    }
+    const cleanMatchId = matchId ? String(matchId).trim() : '';
+    if (cleanMatchId && tracker.matchIds.has(cleanMatchId)) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Récompense déjà attribuée pour ce match Tank Arena.'
+      };
+    }
+
+    this.getOrCreatePlayer(name);
+    const player = this._normalizePlayer(this.data.players[key], name);
+    if (existingAcc) {
+      if (Number(existingAcc.coins) > Number(player.coins || 0)) {
+        player.coins = Math.floor(Number(existingAcc.coins));
+      }
+      if (Number(existingAcc.xp) > Number(player.xp || 0)) {
+        player.xp = Math.round(Number(existingAcc.xp));
+      }
+    }
+
+    if (cleanMatchId) {
+      tracker.matchIds.add(cleanMatchId);
+      if (tracker.matchIds.size > 100) {
+        const oldest = tracker.matchIds.values().next().value;
+        tracker.matchIds.delete(oldest);
+      }
+    }
+    tracker.timestamps.push(now);
+
+    const isWon = Boolean(won);
+    const coinsEarned =
+      cleanMode === 'multi' ? (isWon ? 50 : 15) : isWon ? 25 : 5;
+    const xpEarned =
+      cleanMode === 'multi' ? (isWon ? 120 : 45) : isWon ? 60 : 15;
+
+    player.coins = Math.max(0, (player.coins || 0) + coinsEarned);
+    player.xp = Math.max(0, (player.xp || 0) + xpEarned);
+    player.updatedAt = new Date().toISOString();
+    this.data.players[key] = player;
+    this._syncAccountFromPlayer(player);
+    this._save();
+
+    const profile = this.getPublicProfile(key);
+    const account = this.getPublicAccount(key);
+    return {
+      ok: true,
+      status: 200,
+      won: isWon,
+      mode: cleanMode,
+      coinsEarned,
+      xpEarned,
+      coins: profile.coins,
+      xp: profile.xp,
+      profile,
+      account
+    };
+  }
+
   buyShopItem(target, itemId) {
     const item = getShopItemById(itemId);
     if (!item) {
@@ -2945,6 +3212,7 @@ export class GameStore {
         arcadeHighScores: {},
         formativeProgress: {},
         formativeRewardedTps: [],
+        pcbDefense: createDefaultPcbDefenseState(),
         selectedSkin: yanSpec ? yanSpec.id : 'standard',
         xp: 0,
         questAccepted: false,
@@ -2978,6 +3246,7 @@ export class GameStore {
       existingAcc.arcadeHighScores = {};
       existingAcc.formativeProgress = {};
       existingAcc.formativeRewardedTps = [];
+      existingAcc.pcbDefense = createDefaultPcbDefenseState();
       existingAcc.selectedSkin = yanSpec ? yanSpec.id : 'standard';
       existingAcc.avatarCustomization = sanitizeSkin(cleanSkin);
       existingAcc.xp = 0;
@@ -3137,6 +3406,7 @@ export class GameStore {
       arcadeHighScores: { ...norm.arcadeHighScores },
       formativeProgress: norm.formativeProgress,
       formativeRewardedTps: [...norm.formativeRewardedTps],
+      pcbDefense: normalizePcbDefenseState(norm.pcbDefense),
       selectedSkin: norm.selectedSkin,
       avatarCustomization: { ...norm.skin },
       tpScores: { ...norm.grades },

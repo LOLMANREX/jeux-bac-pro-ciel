@@ -7,7 +7,7 @@ const __dirname = path.dirname(__filename);
 
 export default defineConfig({
   define: {
-    __APP_VERSION__: JSON.stringify('v4.49 - Skin Exclusif Louis : Entité Omnisciente du BAC PRO CIEL'),
+    __APP_VERSION__: JSON.stringify('v4.50 - Pack Mises à Jour Communauté : PCB Defense, Tank Arena Multi, Assistant CIEL & Démineur'),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString())
   },
   server: {

@@ -936,6 +936,9 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
   let lastLocalPlayerName = '';
   let lastLocalCoins = 0;
   let arcadeGameEndHandler = null;
+  let pcbDefenseHandler = null;
+  let tankArenaEventHandler = null;
+  let lastPcbDefenseProgress = null;
   let lastGrades = {};
   let qualityProfile = {
     textureThrottleMult: 1.0,
@@ -1089,6 +1092,9 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
       playerName: lastLocalPlayerName || 'Eleve_CIEL',
       coins: lastLocalCoins,
       onGameFinished: arcadeGameEndHandler,
+      onPcbDefenseSave: pcbDefenseHandler,
+      onTankArenaEvent: tankArenaEventHandler,
+      pcbDefenseProgress: lastPcbDefenseProgress,
       themeId: defaultTheme,
       renderScale: qualityProfile.lowResPc ? 0.5 : 1.0,
       idleThrottleMult: qualityProfile.textureThrottleMult
@@ -3961,6 +3967,39 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
     }
   }
 
+  function setPcbDefenseHandler(fn) {
+    pcbDefenseHandler = typeof fn === 'function' ? fn : null;
+    for (const pc of pcStations) {
+      if (pc.desktop) {
+        pc.desktop.onPcbDefenseSave = pcbDefenseHandler;
+      }
+    }
+  }
+
+  function setPcbDefenseProgress(progress) {
+    lastPcbDefenseProgress = progress || null;
+    for (const pc of pcStations) {
+      pc.desktop?.setPcbDefenseProgress?.(lastPcbDefenseProgress);
+    }
+  }
+
+  function setTankArenaEventHandler(fn) {
+    tankArenaEventHandler = typeof fn === 'function' ? fn : null;
+    for (const pc of pcStations) {
+      if (pc.desktop) {
+        pc.desktop.onTankArenaEvent = tankArenaEventHandler;
+      }
+    }
+  }
+
+  function dispatchTankArenaServerEvent(msg) {
+    for (const pc of pcStations) {
+      if (pc.isActiveSession || pc.desktop?.gameInstances?.has?.('tank_arena')) {
+        pc.desktop?.handleTankArenaServerEvent?.(msg);
+      }
+    }
+  }
+
   function setLocalCoins(coins) {
     lastLocalCoins = Math.max(0, Math.floor(Number(coins) || 0));
     for (const pc of pcStations) {
@@ -4020,6 +4059,10 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
     },
     getPcStationById,
     setArcadeGameEndHandler,
+    setPcbDefenseHandler,
+    setPcbDefenseProgress,
+    setTankArenaEventHandler,
+    dispatchTankArenaServerEvent,
     setLocalCoins,
     setVisible,
     setQualityProfile,

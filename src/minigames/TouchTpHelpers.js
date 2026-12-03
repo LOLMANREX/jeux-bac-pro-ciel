@@ -569,6 +569,37 @@ export function getCielOsTouchLayout(activeAppId = null) {
           { id: 'enter', label: '↵ Ligne', code: 'Enter' }
         ]
       };
+    case 'pcb_defense':
+      return {
+        showDpad: false,
+        dpadRepeat: false,
+        hint: 'Touchez une pastille cuivre pour souder une tourelle puis lancez la vague',
+        actions: [
+          { id: 'wave', label: '▶ Vague', code: 'Space', primary: true },
+          { id: 'upgrade', label: '⬆ Améliorer', code: 'KeyU' },
+          { id: 'reset', label: '🔄 Rejouer', code: 'KeyR' }
+        ]
+      };
+    case 'tank_arena':
+      return {
+        showDpad: true,
+        dpadRepeat: true,
+        hint: 'Dirigez votre char avec le pavé tactile et tirez avec rebond',
+        actions: [
+          { id: 'fire', label: '💥 Tirer', code: 'Space', primary: true },
+          { id: 'reset', label: '🔄 Rejouer', code: 'KeyR' }
+        ]
+      };
+    case 'assistant_ciel':
+      return {
+        showDpad: false,
+        dpadRepeat: false,
+        hint: 'Touchez une question rapide ou utilisez le clavier CIEL OS',
+        actions: [
+          { id: 'backspace', label: '⌫ Effacer', code: 'Backspace' },
+          { id: 'enter', label: '↵ Envoyer', code: 'Enter', primary: true }
+        ]
+      };
     default:
       return {
         showDpad: false,

@@ -451,6 +451,68 @@ export function createGameServer(options = {}) {
     return res.json(result);
   });
 
+  app.get('/api/pcb-defense/progress', (req, res) => {
+    const auth = resolveAuthorizedEconomyTarget(req, req.query?.name);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ ok: false, error: auth.error });
+    }
+    const account = store.getPublicAccount(auth.target);
+    const lookupName = account?.username || sanitizeName(auth.target);
+    const profile = store.getPublicProfile(lookupName.toLowerCase());
+    const source = profile || account || {};
+    return res.json({
+      ok: true,
+      pcbDefense: source.pcbDefense || null,
+      coins: Number(source.coins) || 0,
+      xp: Number(source.xp) || 0
+    });
+  });
+
+  app.post('/api/pcb-defense/progress', (req, res) => {
+    const auth = resolveAuthorizedEconomyTarget(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ ok: false, error: auth.error });
+    }
+    const result = store.recordPcbDefenseProgress(auth.target, req.body || {});
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ ok: false, error: result.error });
+    }
+    if (result.profile) {
+      if (result.coinsEarned > 0) {
+        wsHub.notifyCoinsEarned?.(result.profile, {
+          coinsEarned: result.coinsEarned,
+          xpEarned: result.xpEarned,
+          source: 'pcb_defense',
+          bestWave: result.pcbDefense?.bestWave || 0
+        });
+      } else {
+        wsHub.notifyProfileUpdated?.(result.profile);
+      }
+    }
+    return res.json(result);
+  });
+
+  app.post('/api/economy/tank-arena', (req, res) => {
+    const auth = resolveAuthorizedEconomyTarget(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ ok: false, error: auth.error });
+    }
+    const result = store.recordTankArenaReward(auth.target, req.body || {});
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ ok: false, error: result.error });
+    }
+    if (result.profile) {
+      wsHub.notifyCoinsEarned?.(result.profile, {
+        coinsEarned: result.coinsEarned,
+        xpEarned: result.xpEarned,
+        source: 'tank_arena',
+        won: result.won,
+        mode: result.mode
+      });
+    }
+    return res.json(result);
+  });
+
   app.get('/api/map', (_req, res) => {
     res.json(mapStore.getMap());
   });

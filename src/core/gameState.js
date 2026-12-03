@@ -19,6 +19,10 @@ import {
   sanitizeFormativeAnswers
 } from './formativeCatalog.js';
 import {
+  createDefaultPcbDefenseState,
+  normalizePcbDefenseState
+} from './pcbDefenseCatalog.js';
+import {
   getShopAccessoryById,
   getShopItemById,
   getShopPetById,
@@ -295,6 +299,7 @@ export class GameState {
       validatedTps: [],
       formativeProgress: {},
       formativeRewardedTps: [],
+      pcbDefense: createDefaultPcbDefenseState(),
       arcadeHighScores: {},
       selectedSkin: 'standard',
       xp: 0,
@@ -325,6 +330,7 @@ export class GameState {
     this.validatedTps = [];
     this.formativeProgress = {};
     this.formativeRewardedTps = [];
+    this.pcbDefense = createDefaultPcbDefenseState();
     this.arcadeHighScores = {};
     this.selectedSkin = 'standard';
     this.room = 'plateau-u300';
@@ -481,6 +487,7 @@ export class GameState {
       ...(profile?.formativeProgress || {}),
       ...(account.formativeProgress || {})
     };
+    this.pcbDefense = normalizePcbDefenseState(account.pcbDefense || profile?.pcbDefense);
     this.arcadeHighScores = {
       ...(profile?.arcadeHighScores || {}),
       ...(account.arcadeHighScores || {})
@@ -589,6 +596,7 @@ export class GameState {
       validatedTps: [...this.validatedTps],
       formativeProgress: { ...this.formativeProgress },
       formativeRewardedTps: [...this.formativeRewardedTps],
+      pcbDefense: normalizePcbDefenseState(this.pcbDefense),
       arcadeHighScores: { ...this.arcadeHighScores },
       selectedSkin: this.selectedSkin,
       grades: nextGrades,
@@ -618,6 +626,7 @@ export class GameState {
     this.validatedTps = [];
     this.formativeProgress = {};
     this.formativeRewardedTps = [];
+    this.pcbDefense = createDefaultPcbDefenseState();
     this.arcadeHighScores = {};
     this.selectedSkin = 'standard';
     this.skin = { ...DEFAULT_SKIN };
@@ -644,6 +653,7 @@ export class GameState {
       validatedTps: [],
       formativeProgress: {},
       formativeRewardedTps: [],
+      pcbDefense: createDefaultPcbDefenseState(),
       arcadeHighScores: {},
       selectedSkin: 'standard',
       xp: 0,
@@ -885,6 +895,9 @@ export class GameState {
     if (profile.arcadeHighScores && typeof profile.arcadeHighScores === 'object') {
       this.arcadeHighScores = { ...profile.arcadeHighScores };
     }
+    if (profile.pcbDefense && typeof profile.pcbDefense === 'object') {
+      this.pcbDefense = normalizePcbDefenseState(profile.pcbDefense);
+    }
     if (Array.isArray(profile.unlockedDivineSkins)) {
       this.unlockedDivineSkins = filterValidDivineIds(profile.unlockedDivineSkins);
       this.secretSkinUnlocked = hasAllDivineSpecialties(this.unlockedDivineSkins);
@@ -1053,6 +1066,7 @@ export class GameState {
       validatedTps: [...this.validatedTps],
       formativeProgress: { ...this.formativeProgress },
       formativeRewardedTps: [...this.formativeRewardedTps],
+      pcbDefense: normalizePcbDefenseState(this.pcbDefense),
       arcadeHighScores: { ...this.arcadeHighScores },
       unlockedDivineSkins: [...this.unlockedDivineSkins],
       secretSkinUnlocked: this.secretSkinUnlocked,
@@ -1075,6 +1089,7 @@ export class GameState {
         validatedTps: [...this.validatedTps],
         formativeProgress: { ...this.formativeProgress },
         formativeRewardedTps: [...this.formativeRewardedTps],
+        pcbDefense: normalizePcbDefenseState(this.pcbDefense),
         arcadeHighScores: { ...this.arcadeHighScores },
         unlockedDivineSkins: [...this.unlockedDivineSkins],
         secretSkinUnlocked: this.secretSkinUnlocked,

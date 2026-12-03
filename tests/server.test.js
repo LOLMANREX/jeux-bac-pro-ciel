@@ -10,7 +10,7 @@ import { getBattlePassTierSpec, YANFUFU_VIP_TIER } from '../src/core/battlePassS
 import { buildWebSocketUrl } from '../src/core/network.js';
 
 test('GameStore enregistre les notes /20 et débloque le diplôme après 5 TPs >= 10', () => {
-  const store = new GameStore(null); // in-memory mode
+  const store = new GameStore(null);
   const profile = store.getOrCreatePlayer('Lucas_CIEL');
   assert.equal(profile.name, 'Lucas_CIEL');
   assert.equal(profile.diplomaEarned, false);
@@ -34,12 +34,10 @@ test('Serveur HTTP + WebSocket multijoueur synchronise 2 élèves en temps réel
   const wsUrl = `ws://127.0.0.1:${port}/ws`;
 
   try {
-    // Health endpoint
     const healthRes = await fetch(`${baseUrl}/api/health`);
     const health = await healthRes.json();
     assert.equal(health.ok, true);
 
-    // Connect two multiplayer clients
     const ws1 = new WebSocket(wsUrl);
     const ws2 = new WebSocket(wsUrl);
 
@@ -103,14 +101,12 @@ test('Serveur HTTP + WebSocket multijoueur synchronise 2 élèves en temps réel
     const u300 = roomsData.rooms.find((r) => r.room === 'plateau-u300');
     assert.equal(u300.count, 2);
 
-    // Score submission over WS
     const scoreRecorded = nextMsg(ws1, 'score_recorded');
     ws1.send(JSON.stringify({ type: 'submit_score', tpId: 'oscilloscope', score: 18, durationSec: 45 }));
     const rec = await scoreRecorded;
     assert.equal(rec.score, 18);
     assert.equal(rec.profile.grades.oscilloscope, 18);
 
-    // Leaderboard check
     const lbRes = await fetch(`${baseUrl}/api/leaderboard`);
     const lb = await lbRes.json();
     assert.equal(lb.leaderboard[0].name, 'Alice');
@@ -833,5 +829,211 @@ test('v4.16 Passe VIP Palier 7 & Note 20/20 TP Brasure : migration, inscription,
     wsHub.close();
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('v4.50 : PCB Defense persiste vague record, niveaux, Tech Lab et récompenses CIEL Coins anti-doublon', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ciel-pcb-defense-'));
+  const accountsPath = path.join(tmpDir, 'accounts.json');
+  const { server, store, wsHub } = createGameServer({ dbPath: accountsPath });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'PcbPlayer', password: 'pcb-password-1' })
+    });
+    assert.equal(regRes.status, 201);
+    const regJson = await regRes.json();
+    const token = regJson.token;
+    assert.equal(regJson.account.pcbDefense.bestWave, 0);
+    assert.equal(regJson.account.pcbDefense.unlockedLevel, 1);
+
+    const wave5Res = await fetch(`${baseUrl}/api/pcb-defense/progress`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ waveReached: 5, level: 1, kills: 35, runEnded: false })
+    });
+    assert.equal(wave5Res.status, 200);
+    const wave5Json = await wave5Res.json();
+    assert.equal(wave5Json.ok, true);
+    assert.equal(wave5Json.coinsEarned, 55);
+    assert.equal(wave5Json.coins, 55);
+    assert.equal(wave5Json.pcbDefense.bestWave, 5);
+    assert.equal(wave5Json.pcbDefense.unlockedLevel, 2);
+    assert.deepEqual(wave5Json.pcbDefense.claimedMilestones, [3, 5]);
+    assert.equal(wave5Json.pcbDefense.techPoints, 10);
+
+    const dupWave5Res = await fetch(`${baseUrl}/api/pcb-defense/progress`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ waveReached: 5, level: 1, kills: 35, runEnded: true })
+    });
+    assert.equal(dupWave5Res.status, 200);
+    const dupWave5Json = await dupWave5Res.json();
+    assert.equal(dupWave5Json.coinsEarned, 0);
+    assert.equal(dupWave5Json.coins, 55);
+
+    const upgradeRes = await fetch(`${baseUrl}/api/pcb-defense/progress`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        waveReached: 5,
+        level: 2,
+        kills: 0,
+        runEnded: false,
+        purchaseUpgrade: 'copper_power'
+      })
+    });
+    assert.equal(upgradeRes.status, 200);
+    const upgradeJson = await upgradeRes.json();
+    assert.equal(upgradeJson.pcbDefense.upgrades.copper_power, 1);
+
+    const forgeRes = await fetch(`${baseUrl}/api/account/save`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        pcbDefense: { bestWave: 99, unlockedLevel: 3, techPoints: 999 }
+      })
+    });
+    assert.equal(forgeRes.status, 200);
+    const forgeJson = await forgeRes.json();
+    assert.equal(forgeJson.account.pcbDefense.bestWave, 5);
+
+    const reloaded = new GameStore(accountsPath);
+    const persisted = reloaded.getPublicAccount('PcbPlayer');
+    assert.equal(persisted.pcbDefense.bestWave, 5);
+    assert.equal(persisted.pcbDefense.unlockedLevel, 2);
+    assert.equal(persisted.pcbDefense.upgrades.copper_power, 1);
+    assert.equal(persisted.coins, 55);
+  } finally {
+    wsHub.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('v4.50 : Tank Arena WebSocket 1v1 synchronise 2 PC, dégâts murs/chars et attribue les CIEL Coins', async () => {
+  const { server, store, wsHub } = createGameServer({ dbPath: null });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+  const wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+  try {
+    const ws1 = new WebSocket(wsUrl);
+    const ws2 = new WebSocket(wsUrl);
+
+    const nextMsg = (sock, matchType) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`Timeout waiting for ${matchType}`)), 3000);
+        const handler = (raw) => {
+          const msg = JSON.parse(raw.toString('utf8'));
+          if (msg.type === matchType) {
+            clearTimeout(timer);
+            sock.off('message', handler);
+            resolve(msg);
+          }
+        };
+        sock.on('message', handler);
+      });
+
+    await Promise.all([
+      new Promise((r) => ws1.once('open', r)),
+      new Promise((r) => ws2.once('open', r))
+    ]);
+
+    const w1P = nextMsg(ws1, 'welcome');
+    ws1.send(JSON.stringify({ type: 'join', name: 'TankAlpha', room: 'plateau-u300' }));
+    await w1P;
+
+    const w2P = nextMsg(ws2, 'welcome');
+    ws2.send(JSON.stringify({ type: 'join', name: 'TankBravo', room: 'plateau-u300' }));
+    await w2P;
+
+    const p1Queued = nextMsg(ws1, 'tank_arena_queued');
+    ws1.send(JSON.stringify({ type: 'tank_arena_join' }));
+    const queuedMsg = await p1Queued;
+    assert.equal(queuedMsg.position, 1);
+
+    const p1Start = nextMsg(ws1, 'tank_arena_start');
+    const p2Start = nextMsg(ws2, 'tank_arena_start');
+    ws2.send(JSON.stringify({ type: 'tank_arena_join' }));
+    const [s1, s2] = await Promise.all([p1Start, p2Start]);
+    assert.equal(s1.slot, 'p1');
+    assert.equal(s2.slot, 'p2');
+    assert.equal(s1.matchId, s2.matchId);
+    assert.ok(Array.isArray(s1.walls) && s1.walls.length > 5);
+
+    const p2SeesState = nextMsg(ws2, 'tank_arena_opponent_state');
+    ws1.send(JSON.stringify({
+      type: 'tank_arena_state',
+      matchId: s1.matchId,
+      x: 120,
+      y: 220,
+      hullAngle: 0.2,
+      turretAngle: 0.3
+    }));
+    const oppState = await p2SeesState;
+    assert.equal(oppState.x, 120);
+
+    const p2SeesFire = nextMsg(ws2, 'tank_arena_opponent_fire');
+    ws1.send(JSON.stringify({
+      type: 'tank_arena_fire',
+      matchId: s1.matchId,
+      shellId: 'sh_1',
+      x: 140,
+      y: 220,
+      vx: 250,
+      vy: 0
+    }));
+    const oppFire = await p2SeesFire;
+    assert.equal(oppFire.shellId, 'sh_1');
+
+    const p2WallUpd = nextMsg(ws2, 'tank_arena_wall_update');
+    ws1.send(JSON.stringify({
+      type: 'tank_arena_wall_hit',
+      matchId: s1.matchId,
+      wallId: 'w_des_1'
+    }));
+    const wallUpd = await p2WallUpd;
+    assert.equal(wallUpd.wallId, 'w_des_1');
+    assert.equal(wallUpd.hp, 1);
+
+    const p1EndP = nextMsg(ws1, 'tank_arena_end');
+    const p2EndP = nextMsg(ws2, 'tank_arena_end');
+    for (let hit = 0; hit < 3; hit++) {
+      ws1.send(JSON.stringify({
+        type: 'tank_arena_hit',
+        matchId: s1.matchId,
+        targetSlot: 'p2'
+      }));
+    }
+    const [end1, end2] = await Promise.all([p1EndP, p2EndP]);
+    assert.equal(end1.winnerSlot, 'p1');
+    assert.equal(end1.coinsEarned, 50);
+    assert.equal(end2.coinsEarned, 15);
+    assert.equal(store.getPublicProfile('tankalpha').coins, 50);
+    assert.equal(store.getPublicProfile('tankbravo').coins, 15);
+
+    ws1.close();
+    ws2.close();
+  } finally {
+    wsHub.close();
+    await new Promise((resolve) => server.close(resolve));
   }
 });

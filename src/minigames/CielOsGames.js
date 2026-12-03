@@ -4,6 +4,22 @@ import {
   MINESWEEPER_DIFFICULTY_REWARDS,
   normalizeMinesweeperDifficulty
 } from '../world/ShopCatalog.js';
+import { PcbDefenseGame } from './PcbDefenseGame.js';
+import { TankArenaGame, createTankArenaWalls } from './TankArenaGame.js';
+
+export { PcbDefenseGame, TankArenaGame, createTankArenaWalls };
+
+export const MINESWEEPER_NUMBER_COLORS = Object.freeze([
+  '#94a3b8',
+  '#3b82f6',
+  '#34d399',
+  '#f43f5e',
+  '#a855f7',
+  '#f59e0b',
+  '#06b6d4',
+  '#e2e8f0',
+  '#fb7185'
+]);
 
 export const CIEL_OS_GAMES_CATALOG = [
   {
@@ -53,6 +69,22 @@ export const CIEL_OS_GAMES_CATALOG = [
     icon: '🔢',
     color: '#fb923c',
     desc: 'Fusionnez les puissances binaires (2, 4, 8... jusqu’à 2048) avec animations fluides.'
+  },
+  {
+    id: 'pcb_defense',
+    title: 'PCB Defense',
+    shortTitle: 'PCB Defense',
+    icon: '🔌',
+    color: '#10b981',
+    desc: 'Tower Defense électronique : protégez le CPU contre parasites, surtensions et virus.'
+  },
+  {
+    id: 'tank_arena',
+    title: 'Tank Arena',
+    shortTitle: 'Tank Arena',
+    icon: '🚜',
+    color: '#06b6d4',
+    desc: 'Combat de chars vue de dessus avec rebonds : Solo vs IA et Duel Multi 1v1.'
   }
 ];
 
@@ -578,6 +610,10 @@ export class CielMinesweeperGame {
     return this.revealedCount > 0 && !this.gameOver && !this.won;
   }
 
+  getNumberColor(neighbors) {
+    return MINESWEEPER_NUMBER_COLORS[neighbors] || '#f8fafc';
+  }
+
   toggleSafeMode() {
     this.safeMode = !this.safeMode;
     this.pendingCell = null;
@@ -1008,7 +1044,7 @@ export class CielMinesweeperGame {
     const gy = y + Math.floor((h - gridH) / 2);
     this._lastGridGeom = { gx, gy, cell, cols: this.cols, rows: this.rows };
 
-    const numColors = ['#94a3b8', '#38bdf8', '#34d399', '#f43f5e', '#a855f7', '#f59e0b', '#22d3ee', '#e2e8f0', '#fb7185'];
+    const numColors = MINESWEEPER_NUMBER_COLORS;
 
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
@@ -1309,6 +1345,8 @@ export class CielMinesweeperGame {
     }
   }
 }
+
+CielMinesweeperGame.NUMBER_COLORS = MINESWEEPER_NUMBER_COLORS;
 
 const TETROMINO_DEFS = [
   { id: 'I', color: '#22d3ee', matrix: [[1, 1, 1, 1]] },
@@ -2785,6 +2823,10 @@ export function createCielOsGame(gameId, options = {}) {
       return new FlappyPacketGame(options);
     case 'game2048':
       return new Ciel2048Game(options);
+    case 'pcb_defense':
+      return new PcbDefenseGame(options);
+    case 'tank_arena':
+      return new TankArenaGame(options);
     default:
       return new CyberSnakeGame(options);
   }

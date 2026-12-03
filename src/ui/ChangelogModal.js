@@ -1,7 +1,7 @@
 export const APP_VERSION =
   typeof __APP_VERSION__ !== 'undefined'
     ? __APP_VERSION__
-    : 'v4.49 - Skin Exclusif Louis : Entité Omnisciente du BAC PRO CIEL';
+    : 'v4.50 - Pack Mises à Jour Communauté : PCB Defense, Tank Arena Multi, Assistant CIEL & Démineur';
 
 export const BUILD_TIME_ISO =
   typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : new Date().toISOString();
@@ -20,9 +20,36 @@ export function formatBuildTime(iso = BUILD_TIME_ISO) {
 
 export const CHANGELOG_RELEASES = [
   {
-    version: 'v4.49 — Skin Exclusif Louis : Entité Omnisciente du BAC PRO CIEL',
+    version: 'v4.50 — Pack Mises à Jour Communauté : PCB Defense, Tank Arena Multi, Assistant CIEL & Démineur',
     date: '03/12/2026',
     tag: 'DERNIÈRE MÀJ',
+    items: [
+      {
+        badge: 'CORRECTIF DÉMINEUR',
+        title: 'Palette des chiffres corrigée (6 en cyan/turquoise #06b6d4 distinct du 1)',
+        desc: 'Dans le Démineur CIEL de CIEL OS, le chiffre 6 adopte désormais une teinte cyan/turquoise nette (#06b6d4) clairement distincte du bleu du 1 (#3b82f6).'
+      },
+      {
+        badge: 'PCB DEFENSE',
+        title: 'Nouveau Tower Defense Électronique avec sauvegarde compte & CIEL Coins',
+        desc: 'Protégez le CPU d’un circuit imprimé (3 PCB déblocables) à l’aide de 4 tourelles améliorables (Résistance ralentissante, Condensateur de zone, Diode Laser, Fusible Surcharge) contre les parasites, surtensions et virus, avec persistance serveur (vague record, niveaux, améliorations permanentes Tech Lab) et récompenses en CIEL Coins par palier.'
+      },
+      {
+        badge: 'TANK ARENA 1V1',
+        title: 'Nouveau Combat de Chars Solo (IA) & Duel Multijoueur WebSocket',
+        desc: 'Arène vue de dessus avec murs destructibles/indestructibles et obus à rebond unique : affrontez le Bot CIEL IA en solo ou défiez un autre élève connecté sur un PC de l’atelier en Duel 1v1 WebSocket temps réel avec récompenses en CIEL Coins.'
+      },
+      {
+        badge: 'ASSISTANT CIEL IA',
+        title: 'Assistant Bac Pro CIEL & Guide du Jeu 100 % Hors-Ligne',
+        desc: 'Nouvelle application de chat intégrée à CIEL OS avec suggestions rapides, calculateur IPv4/Ohm instantané et base de connaissances complète (IP/VLAN 802.1Q, Loi d’Ohm/composants, commandes Linux Debian, fibre optique, DMX512, TP et modes du jeu).'
+      }
+    ]
+  },
+  {
+    version: 'v4.49 — Skin Exclusif Louis : Entité Omnisciente du BAC PRO CIEL',
+    date: '03/12/2026',
+    tag: 'HISTORIQUE',
     items: [
       {
         badge: 'ENTITÉ OMNISCIENTE 3D',

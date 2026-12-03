@@ -1168,6 +1168,176 @@ export class NetworkClient {
     }
   }
 
+  async fetchPcbDefenseProgress(playerName = '', timeoutMs = 3500) {
+    const cleanName = String(playerName || this.pendingJoin?.name || '').trim();
+    const qs = cleanName ? `?name=${encodeURIComponent(cleanName)}` : '';
+    try {
+      const res = await this._fetchWithTimeout(
+        `/api/pcb-defense/progress${qs}`,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          headers: this._buildAuthHeaders()
+        },
+        timeoutMs
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          error: data.error || 'Impossible de charger la progression PCB Defense.'
+        };
+      }
+      return data;
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        error: err?.message || 'Serveur inaccessible pour PCB Defense.'
+      };
+    }
+  }
+
+  async submitPcbDefenseProgress(payload = {}, playerName = '', timeoutMs = 4500) {
+    const cleanName = String(playerName || this.pendingJoin?.name || '').trim();
+    const fallbackViaWs = async () => {
+      if (!this.connected) return null;
+      const wsRes = await this._requestViaWs(
+        'pcb_defense_save',
+        'pcb_defense_save_result',
+        payload,
+        timeoutMs
+      );
+      if (wsRes?.ok && wsRes.profile) {
+        this.emit('profile_updated', { profile: wsRes.profile });
+      }
+      return wsRes;
+    };
+    try {
+      const res = await this._fetchWithTimeout(
+        '/api/pcb-defense/progress',
+        {
+          method: 'POST',
+          headers: this._buildAuthHeaders(),
+          body: JSON.stringify({
+            ...payload,
+            name: cleanName
+          })
+        },
+        timeoutMs
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        if (data.profile) {
+          this.emit('profile_updated', { profile: data.profile });
+        }
+        return data;
+      }
+      if (res.status === 401 || res.status === 403 || res.status >= 500) {
+        const wsRes = await fallbackViaWs();
+        if (wsRes) return wsRes;
+      }
+      return {
+        ok: false,
+        status: res.status,
+        error: data.error || 'Sauvegarde PCB Defense refusée.'
+      };
+    } catch (err) {
+      const wsRes = await fallbackViaWs();
+      if (wsRes) return wsRes;
+      return {
+        ok: false,
+        status: 0,
+        error: err?.message || 'Serveur inaccessible pour PCB Defense.'
+      };
+    }
+  }
+
+  async submitTankArenaReward({ won = false, mode = 'solo', matchId = null, name = '' } = {}, timeoutMs = 4000) {
+    try {
+      const res = await this._fetchWithTimeout(
+        '/api/economy/tank-arena',
+        {
+          method: 'POST',
+          headers: this._buildAuthHeaders(),
+          body: JSON.stringify({
+            won: Boolean(won),
+            mode,
+            matchId,
+            name: name || this.pendingJoin?.name || ''
+          })
+        },
+        timeoutMs
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          error: data.error || 'Récompense Tank Arena refusée.'
+        };
+      }
+      if (data.profile) {
+        this.emit('profile_updated', { profile: data.profile });
+      }
+      return data;
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        error: err?.message || 'Serveur inaccessible.'
+      };
+    }
+  }
+
+  sendTankArenaJoin() {
+    return this.send({ type: 'tank_arena_join' });
+  }
+
+  sendTankArenaLeave(matchId = null) {
+    return this.send({ type: 'tank_arena_leave', matchId });
+  }
+
+  sendTankArenaState({ matchId, x, y, hullAngle, turretAngle }) {
+    return this.send({
+      type: 'tank_arena_state',
+      matchId,
+      x,
+      y,
+      hullAngle,
+      turretAngle
+    });
+  }
+
+  sendTankArenaFire({ matchId, shellId, x, y, vx, vy }) {
+    return this.send({
+      type: 'tank_arena_fire',
+      matchId,
+      shellId,
+      x,
+      y,
+      vx,
+      vy
+    });
+  }
+
+  sendTankArenaWallHit({ matchId, wallId }) {
+    return this.send({
+      type: 'tank_arena_wall_hit',
+      matchId,
+      wallId
+    });
+  }
+
+  sendTankArenaHit({ matchId, targetSlot }) {
+    return this.send({
+      type: 'tank_arena_hit',
+      matchId,
+      targetSlot
+    });
+  }
+
   async fetchMap(timeoutMs = 3500) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;

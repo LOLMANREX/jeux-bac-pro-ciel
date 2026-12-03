@@ -126,10 +126,129 @@ export function attachWsHub(
   const pendingCombatByOrigin = new Map();
   const survivalResetTimers = new Set();
   const combatResetTimers = new Set();
+  const tankArenaQueue = [];
+  const tankArenaMatches = new Map();
   let survivalTickInterval = null;
   let combatTickInterval = null;
   let lastSurvivalTickMs = Date.now();
   let lastCombatTickMs = Date.now();
+
+  function createServerTankArenaWalls() {
+    return [
+      { id: 'w_ind_1', x: 148, y: 80, w: 26, h: 110, destructible: false, hp: 99, maxHp: 99 },
+      { id: 'w_ind_2', x: 386, y: 80, w: 26, h: 110, destructible: false, hp: 99, maxHp: 99 },
+      { id: 'w_ind_3', x: 148, y: 250, w: 26, h: 110, destructible: false, hp: 99, maxHp: 99 },
+      { id: 'w_ind_4', x: 386, y: 250, w: 26, h: 110, destructible: false, hp: 99, maxHp: 99 },
+      { id: 'w_ind_c', x: 262, y: 185, w: 36, h: 70, destructible: false, hp: 99, maxHp: 99 },
+      { id: 'w_des_1', x: 215, y: 115, w: 36, h: 28, destructible: true, hp: 2, maxHp: 2 },
+      { id: 'w_des_2', x: 309, y: 115, w: 36, h: 28, destructible: true, hp: 2, maxHp: 2 },
+      { id: 'w_des_3', x: 215, y: 297, w: 36, h: 28, destructible: true, hp: 2, maxHp: 2 },
+      { id: 'w_des_4', x: 309, y: 297, w: 36, h: 28, destructible: true, hp: 2, maxHp: 2 },
+      { id: 'w_des_5', x: 105, y: 204, w: 24, h: 32, destructible: true, hp: 2, maxHp: 2 },
+      { id: 'w_des_6', x: 431, y: 204, w: 24, h: 32, destructible: true, hp: 2, maxHp: 2 }
+    ];
+  }
+
+  function sendToWsSafe(targetWs, payload) {
+    if (!targetWs || targetWs.readyState !== 1) return;
+    targetWs.send(JSON.stringify(payload));
+  }
+
+  function finishTankArenaMatch(match, winnerSlot, reason = 'eliminated') {
+    if (!match || match.ended) return;
+    match.ended = true;
+    tankArenaMatches.delete(match.matchId);
+    const loserSlot = winnerSlot === 'p1' ? 'p2' : 'p1';
+    const winnerEntry = match[winnerSlot];
+    const loserEntry = match[loserSlot];
+    const rewards = {};
+    if (winnerEntry?.state?.name) {
+      const wRes = store.recordTankArenaReward(winnerEntry.state.name, {
+        won: true,
+        mode: 'multi',
+        matchId: `${match.matchId}:${winnerSlot}`
+      });
+      if (wRes?.ok) {
+        rewards[winnerSlot] = {
+          coinsEarned: wRes.coinsEarned,
+          coins: wRes.coins,
+          profile: wRes.profile
+        };
+        if (wRes.profile) {
+          sendCoinsEarnedToPlayer(winnerEntry.state.name, wRes.profile, {
+            coinsEarned: wRes.coinsEarned,
+            xpEarned: wRes.xpEarned,
+            source: 'tank_arena',
+            won: true,
+            mode: 'multi'
+          });
+        }
+      }
+    }
+    if (loserEntry?.state?.name) {
+      const lRes = store.recordTankArenaReward(loserEntry.state.name, {
+        won: false,
+        mode: 'multi',
+        matchId: `${match.matchId}:${loserSlot}`
+      });
+      if (lRes?.ok) {
+        rewards[loserSlot] = {
+          coinsEarned: lRes.coinsEarned,
+          coins: lRes.coins,
+          profile: lRes.profile
+        };
+        if (lRes.profile) {
+          sendCoinsEarnedToPlayer(loserEntry.state.name, lRes.profile, {
+            coinsEarned: lRes.coinsEarned,
+            xpEarned: lRes.xpEarned,
+            source: 'tank_arena',
+            won: false,
+            mode: 'multi'
+          });
+        }
+      }
+    }
+    for (const slotKey of ['p1', 'p2']) {
+      const entry = match[slotKey];
+      if (!entry?.ws) continue;
+      sendToWsSafe(entry.ws, {
+        type: 'tank_arena_end',
+        matchId: match.matchId,
+        reason,
+        winnerSlot,
+        winnerName: winnerEntry?.state?.name || 'Pilote',
+        hp: { ...match.hp },
+        coinsEarned: rewards[slotKey]?.coinsEarned || 0,
+        coins: rewards[slotKey]?.coins ?? null,
+        profile: rewards[slotKey]?.profile ?? null
+      });
+    }
+  }
+
+  function findTankArenaMatchByWs(targetWs, requestedMatchId = '') {
+    if (requestedMatchId && tankArenaMatches.has(requestedMatchId)) {
+      const m = tankArenaMatches.get(requestedMatchId);
+      if (m.p1.ws === targetWs || m.p2.ws === targetWs) return m;
+      return null;
+    }
+    for (const m of tankArenaMatches.values()) {
+      if (m.p1.ws === targetWs || m.p2.ws === targetWs) return m;
+    }
+    return null;
+  }
+
+  function cleanupTankArenaForClient(targetWs, reason = 'disconnect') {
+    for (let i = tankArenaQueue.length - 1; i >= 0; i--) {
+      if (tankArenaQueue[i].ws === targetWs) {
+        tankArenaQueue.splice(i, 1);
+      }
+    }
+    const activeMatch = findTankArenaMatchByWs(targetWs);
+    if (activeMatch) {
+      const winnerSlot = activeMatch.p1.ws === targetWs ? 'p2' : 'p1';
+      finishTankArenaMatch(activeMatch, winnerSlot, reason);
+    }
+  }
 
   function getSurvivalController(roomId) {
     const cleanRoom = sanitizeRoom(roomId || 'plateau-u300');
@@ -1597,6 +1716,183 @@ export function attachWsHub(
           break;
         }
 
+        case 'pcb_defense_save': {
+          if (!state.name) {
+            ws.send(
+              JSON.stringify({
+                type: 'pcb_defense_save_result',
+                ok: false,
+                status: 401,
+                error: 'Non connecté au serveur.'
+              })
+            );
+            return;
+          }
+          const res = store.recordPcbDefenseProgress(state.name, {
+            waveReached: msg.waveReached,
+            level: msg.level,
+            kills: msg.kills,
+            runEnded: Boolean(msg.runEnded),
+            purchaseUpgrade: msg.purchaseUpgrade || null
+          });
+          ws.send(JSON.stringify({ type: 'pcb_defense_save_result', ...res }));
+          if (res.ok && res.profile) {
+            if (res.coinsEarned > 0) {
+              sendCoinsEarnedToPlayer(state.name, res.profile, {
+                coinsEarned: res.coinsEarned,
+                xpEarned: res.xpEarned,
+                source: 'pcb_defense',
+                bestWave: res.pcbDefense?.bestWave || 0
+              });
+              broadcastLeaderboard();
+            } else {
+              ws.send(JSON.stringify({ type: 'profile_updated', profile: res.profile }));
+            }
+          }
+          break;
+        }
+
+        case 'tank_arena_join': {
+          if (!state.name) {
+            ws.send(
+              JSON.stringify({
+                type: 'tank_arena_error',
+                error: 'Connectez-vous au salon avant de lancer un duel Tank Arena.'
+              })
+            );
+            return;
+          }
+          cleanupTankArenaForClient(ws, 'rejoin');
+          for (let i = tankArenaQueue.length - 1; i >= 0; i--) {
+            if (tankArenaQueue[i].ws.readyState !== 1) {
+              tankArenaQueue.splice(i, 1);
+            }
+          }
+          if (tankArenaQueue.length > 0) {
+            const opponent = tankArenaQueue.shift();
+            const matchId = `tank_${crypto.randomUUID().slice(0, 10)}`;
+            const walls = createServerTankArenaWalls();
+            const match = {
+              matchId,
+              p1: opponent,
+              p2: { ws, state },
+              hp: { p1: 3, p2: 3 },
+              walls,
+              ended: false
+            };
+            tankArenaMatches.set(matchId, match);
+            const playersInfo = {
+              p1: { name: opponent.state.name, x: 70, y: 220, angle: 0, hp: 3 },
+              p2: { name: state.name, x: 490, y: 220, angle: Math.PI, hp: 3 }
+            };
+            sendToWsSafe(opponent.ws, {
+              type: 'tank_arena_start',
+              matchId,
+              slot: 'p1',
+              opponentName: state.name,
+              players: playersInfo,
+              walls
+            });
+            sendToWsSafe(ws, {
+              type: 'tank_arena_start',
+              matchId,
+              slot: 'p2',
+              opponentName: opponent.state.name,
+              players: playersInfo,
+              walls
+            });
+          } else {
+            tankArenaQueue.push({ ws, state });
+            sendToWsSafe(ws, {
+              type: 'tank_arena_queued',
+              position: tankArenaQueue.length
+            });
+          }
+          break;
+        }
+
+        case 'tank_arena_leave': {
+          cleanupTankArenaForClient(ws, 'forfeit');
+          break;
+        }
+
+        case 'tank_arena_state': {
+          const match = findTankArenaMatchByWs(ws, msg.matchId);
+          if (!match || match.ended) return;
+          const isP1 = match.p1.ws === ws;
+          const slot = isP1 ? 'p1' : 'p2';
+          const opponent = isP1 ? match.p2 : match.p1;
+          sendToWsSafe(opponent.ws, {
+            type: 'tank_arena_opponent_state',
+            matchId: match.matchId,
+            slot,
+            x: clamp(msg.x, 12, 548),
+            y: clamp(msg.y, 12, 428),
+            hullAngle: Number(msg.hullAngle) || 0,
+            turretAngle: Number(msg.turretAngle) || 0
+          });
+          break;
+        }
+
+        case 'tank_arena_fire': {
+          const match = findTankArenaMatchByWs(ws, msg.matchId);
+          if (!match || match.ended) return;
+          const isP1 = match.p1.ws === ws;
+          const slot = isP1 ? 'p1' : 'p2';
+          const opponent = isP1 ? match.p2 : match.p1;
+          sendToWsSafe(opponent.ws, {
+            type: 'tank_arena_opponent_fire',
+            matchId: match.matchId,
+            slot,
+            shellId: String(msg.shellId || '').slice(0, 32),
+            x: clamp(msg.x, 0, 560),
+            y: clamp(msg.y, 0, 440),
+            vx: clamp(msg.vx, -500, 500),
+            vy: clamp(msg.vy, -500, 500)
+          });
+          break;
+        }
+
+        case 'tank_arena_wall_hit': {
+          const match = findTankArenaMatchByWs(ws, msg.matchId);
+          if (!match || match.ended) return;
+          const wall = match.walls.find((w) => w.id === msg.wallId);
+          if (!wall || !wall.destructible || wall.hp <= 0) return;
+          wall.hp = Math.max(0, wall.hp - 1);
+          for (const entry of [match.p1, match.p2]) {
+            sendToWsSafe(entry.ws, {
+              type: 'tank_arena_wall_update',
+              matchId: match.matchId,
+              wallId: wall.id,
+              hp: wall.hp
+            });
+          }
+          break;
+        }
+
+        case 'tank_arena_hit': {
+          const match = findTankArenaMatchByWs(ws, msg.matchId);
+          if (!match || match.ended) return;
+          const isP1 = match.p1.ws === ws;
+          const shooterSlot = isP1 ? 'p1' : 'p2';
+          const targetSlot = msg.targetSlot === 'p1' || msg.targetSlot === 'p2' ? msg.targetSlot : isP1 ? 'p2' : 'p1';
+          match.hp[targetSlot] = Math.max(0, (match.hp[targetSlot] || 0) - 1);
+          for (const entry of [match.p1, match.p2]) {
+            sendToWsSafe(entry.ws, {
+              type: 'tank_arena_hp_update',
+              matchId: match.matchId,
+              hp: { ...match.hp },
+              targetSlot,
+              shooterSlot
+            });
+          }
+          if (match.hp[targetSlot] <= 0) {
+            const winnerSlot = targetSlot === 'p1' ? 'p2' : 'p1';
+            finishTankArenaMatch(match, winnerSlot, 'eliminated');
+          }
+          break;
+        }
+
         case 'activity': {
           if (!state.name) return;
           state.activity = String(msg.activity || 'Dans l’atelier').slice(0, 36);
@@ -2451,6 +2747,7 @@ export function attachWsHub(
           }
           syncCombatTimer();
         }
+        cleanupTankArenaForClient(ws, 'disconnect');
         flushClientPlaytime(leaving);
         if (leaving.micEnabled || leaving.isSpeaking) {
           broadcastToRoom(leaving.room, {
@@ -2687,6 +2984,10 @@ export function attachWsHub(
     },
     getSurvivalController,
     getCombatController,
+    getTankArenaStats: () => ({
+      queued: tankArenaQueue.length,
+      activeMatches: tankArenaMatches.size
+    }),
     close: () => {
       clearInterval(heartbeatInterval);
       if (survivalTickInterval) {

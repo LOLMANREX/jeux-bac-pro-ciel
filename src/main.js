@@ -1356,6 +1356,91 @@ lab.setArcadeGameEndHandler?.(async ({ gameId, score, difficulty, won, elapsedSe
   }
 });
 
+lab.setPcbDefenseHandler?.(async ({ waveReached, level, kills, runEnded, purchaseUpgrade, desktop }) => {
+  if (isJpoDemoActive()) return null;
+  const playerName = gameState.account?.username || gameState.profile?.name || 'Eleve_CIEL';
+  const res = await network.submitPcbDefenseProgress(
+    {
+      waveReached,
+      level,
+      kills,
+      runEnded,
+      purchaseUpgrade: purchaseUpgrade || null
+    },
+    playerName
+  );
+  if (res?.ok) {
+    if (res.pcbDefense) {
+      gameState.pcbDefense = res.pcbDefense;
+      lab.setPcbDefenseProgress?.(res.pcbDefense);
+    }
+    if (typeof res.coins === 'number') {
+      lab.setLocalCoins?.(res.coins);
+      desktop?.setCoins?.(res.coins);
+    }
+    if (res.coinsEarned > 0) {
+      handleCoinReward({
+        coinsEarned: res.coinsEarned,
+        source: 'pcb_defense',
+        label: 'PCB Defense',
+        profile: res.profile || null
+      });
+      desktop?.showCoinToast?.(res.coinsEarned, 'PCB Defense');
+    } else if (res.profile) {
+      gameState.setProfile(res.profile);
+    }
+  }
+  return res;
+});
+
+lab.setTankArenaEventHandler?.(async (ev) => {
+  if (!ev || typeof ev !== 'object') return;
+  if (ev.action === 'join') {
+    network.sendTankArenaJoin();
+    return;
+  }
+  if (ev.action === 'leave') {
+    network.sendTankArenaLeave(ev.matchId || null);
+    return;
+  }
+  if (ev.action === 'state') {
+    network.sendTankArenaState(ev);
+    return;
+  }
+  if (ev.action === 'fire') {
+    network.sendTankArenaFire(ev);
+    return;
+  }
+  if (ev.action === 'wall_hit') {
+    network.sendTankArenaWallHit(ev);
+    return;
+  }
+  if (ev.action === 'hit') {
+    network.sendTankArenaHit(ev);
+    return;
+  }
+  if (ev.action === 'solo_end') {
+    if (isJpoDemoActive()) return;
+    const playerName = gameState.account?.username || gameState.profile?.name || 'Eleve_CIEL';
+    const res = await network.submitTankArenaReward({
+      won: Boolean(ev.won),
+      mode: 'solo',
+      matchId: `solo_${Date.now()}`,
+      name: playerName
+    });
+    if (res?.ok && res.coinsEarned > 0) {
+      handleCoinReward({
+        coinsEarned: res.coinsEarned,
+        source: 'tank_arena',
+        label: ev.won ? 'Victoire Tank Arena' : 'Tank Arena',
+        profile: res.profile || null
+      });
+      ev.desktop?.setCoins?.(res.coins);
+      ev.desktop?.showCoinToast?.(res.coinsEarned, ev.won ? 'Victoire Tank' : 'Tank Arena');
+    }
+  }
+});
+
 document.getElementById('menu-version-badge')?.addEventListener('click', () => {
   sfx.click();
   changelogModal?.open?.();
@@ -4303,6 +4388,7 @@ function closeCielOsPc({ restoreCamera = true } = {}) {
   activePcSession = null;
   if (prev.pcStation) {
     prev.pcStation.desktop?.gameInstances?.get?.('minesweeper')?.saveInProgressSnapshot?.();
+    prev.pcStation.desktop?.gameInstances?.get?.('tank_arena')?.leaveMultiIfActive?.();
     prev.pcStation.isActiveSession = false;
   }
   if (cielOsDom) {
@@ -4326,6 +4412,7 @@ async function openCielOsPc(target) {
   if (!pcStation?.desktop) return false;
 
   pcStation.desktop.setPlayerName(gameState.profile.name || 'Eleve_CIEL');
+  pcStation.desktop.setPcbDefenseProgress?.(gameState.pcbDefense);
   sfx.osBoot?.();
   network.sendActivity(`Sur PC (${pcStation.label})`);
 
@@ -4992,6 +5079,7 @@ network.on('welcome', (msg) => {
   tabletOS?.refresh?.();
   refreshVrTabletSpatialPanel?.();
   lab.setLocalCoins?.(gameState.coins);
+  lab.setPcbDefenseProgress?.(gameState.pcbDefense);
   mainMenu?.syncAuthUi?.();
   mainMenu?.renderSkinUi?.();
   hud?._refreshInGameSkinUi?.();
@@ -5106,12 +5194,44 @@ network.on('profile_updated', ({ profile }) => {
   tabletOS?.refresh?.();
   refreshVrTabletSpatialPanel?.();
   lab.setLocalCoins?.(gameState.coins);
+  lab.setPcbDefenseProgress?.(gameState.pcbDefense);
   mainMenu?.syncAuthUi?.();
   mainMenu?.renderSkinUi?.();
   hud?._refreshInGameSkinUi?.();
   hud?.refresh?.();
   syncWallLeaderboard();
   syncVrWatchHud();
+});
+
+for (const tankEvt of [
+  'tank_arena_queued',
+  'tank_arena_start',
+  'tank_arena_opponent_state',
+  'tank_arena_opponent_fire',
+  'tank_arena_wall_update',
+  'tank_arena_hp_update',
+  'tank_arena_error'
+]) {
+  network.on(tankEvt, (msg) => {
+    lab.dispatchTankArenaServerEvent?.(msg);
+  });
+}
+
+network.on('tank_arena_end', (msg) => {
+  lab.dispatchTankArenaServerEvent?.(msg);
+  if (typeof msg?.coins === 'number') {
+    lab.setLocalCoins?.(msg.coins);
+    activePcSession?.pcStation?.desktop?.setCoins?.(msg.coins);
+  }
+  if (msg?.profile) {
+    gameState.setProfile(msg.profile);
+  }
+  if (msg?.coinsEarned > 0) {
+    activePcSession?.pcStation?.desktop?.showCoinToast?.(
+      msg.coinsEarned,
+      'Duel Tank 1v1'
+    );
+  }
 });
 
 network.on('coins_earned', (msg) => {
@@ -5122,6 +5242,8 @@ network.on('coins_earned', (msg) => {
     combat: msg?.won ? 'Victoire Arène Combat' : 'Arène Combat CIEL',
     formative: 'TP CIEL Formative',
     arcade: msg?.isNewRecord ? 'Nouveau Record !' : msg?.gameLabel || 'Mini-Jeu PC',
+    pcb_defense: 'PCB Defense',
+    tank_arena: msg?.won ? 'Victoire Tank Arena' : 'Tank Arena',
     debug: 'Debug'
   };
   handleCoinReward({
@@ -6096,6 +6218,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
+  if (activePcSession) {
+    activePcSession.pcStation?.desktop?.handleKeyUp?.(e.code, e.key);
+  }
   if (e.code === 'Tab' && combatState.inActiveMatch) {
     combatState.scoreboardOpen = false;
     hud?.toggleCombatScoreboard?.(false);
