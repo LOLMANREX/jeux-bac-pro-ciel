@@ -5082,6 +5082,7 @@ network.on('welcome', (msg) => {
   lab.setPcbDefenseProgress?.(gameState.pcbDefense);
   mainMenu?.syncAuthUi?.();
   mainMenu?.renderSkinUi?.();
+  mainMenu?.preview?.rebuild?.();
   hud?._refreshInGameSkinUi?.();
   lab.updateStationBadges(msg.profile.grades);
   remotePlayers.setInstanceFilter(null);
@@ -5197,6 +5198,7 @@ network.on('profile_updated', ({ profile }) => {
   lab.setPcbDefenseProgress?.(gameState.pcbDefense);
   mainMenu?.syncAuthUi?.();
   mainMenu?.renderSkinUi?.();
+  mainMenu?.preview?.rebuild?.();
   hud?._refreshInGameSkinUi?.();
   hud?.refresh?.();
   syncWallLeaderboard();
@@ -5276,6 +5278,7 @@ network.on('profile_reset', ({ profile, message }) => {
   lab.setLocalCoins?.(gameState.coins);
   mainMenu?.syncAuthUi?.();
   mainMenu?.renderSkinUi?.();
+  mainMenu?.preview?.rebuild?.();
   hud?._refreshInGameSkinUi?.();
   lab.updateStationBadges(profile.grades);
   refreshWallLeaderboard();

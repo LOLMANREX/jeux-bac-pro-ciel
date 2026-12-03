@@ -1786,6 +1786,8 @@ export class GameStore {
         delete account.avatarCustomization.secretSkin;
         delete account.avatarCustomization.battlePassTier;
         delete account.avatarCustomization.showcase;
+        delete account.avatarCustomization.shopSkinId;
+        account.equippedSkin = null;
         if (account.omniscientSkinUnlocked) {
           account.selectedSkin = LOUIS_OMNISCIENT_SKIN_ID;
           account.avatarCustomization = sanitizeSkin(

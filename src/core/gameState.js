@@ -526,7 +526,7 @@ export class GameState {
     if (wantOmniscient && this.hasOmniscientSkinAccess()) {
       this.selectedSkin = LOUIS_OMNISCIENT_SKIN_ID;
       this.equippedSkin = null;
-      this.skin = applyLouisOmniscientSkin(customSkin);
+      this.skin = normalizeSkin(applyLouisOmniscientSkin(customSkin));
     } else if (wantSecret && this.secretSkinUnlocked) {
       this.selectedSkin = ULTIMATE_SECRET_SKIN_ID;
       this.equippedSkin = null;
@@ -742,7 +742,7 @@ export class GameState {
       } else {
         this.selectedSkin = LOUIS_OMNISCIENT_SKIN_ID;
         this.equippedSkin = null;
-        this.skin = applyLouisOmniscientSkin(this.skin);
+        this.skin = normalizeSkin(applyLouisOmniscientSkin(this.skin));
       }
     } else if (isUltimateSecretSkinId(specialtyOrStandard)) {
       if (!this.secretSkinUnlocked) {
@@ -997,6 +997,9 @@ export class GameState {
           delete nextSkin.divineSpecialty;
           delete nextSkin.omniscientSkin;
           this.selectedSkin = 'standard';
+        } else {
+          this.selectedSkin = LOUIS_OMNISCIENT_SKIN_ID;
+          this.equippedSkin = null;
         }
       } else if (nextSkin.secretSkin || isUltimateSecretSkinId(nextSkin.divineSpecialty)) {
         delete nextSkin.omniscientSkin;
@@ -1128,7 +1131,7 @@ export class GameState {
     if (skin && !('equippedTrail' in skin) && this.skin?.equippedTrail) {
       merged.equippedTrail = this.skin.equippedTrail;
     }
-    if (skin && skin.divineSpecialty === null) {
+    if (skin && skin.divineSpecialty === null && !skin.omniscientSkin && !skin.secretSkin) {
       delete merged.divineSpecialty;
       delete merged.secretSkin;
       delete merged.omniscientSkin;

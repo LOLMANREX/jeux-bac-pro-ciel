@@ -3,7 +3,13 @@ import { getBattlePassSkinId } from '../core/battlePassSkins.js';
 import { getAllTps } from '../core/gameState.js';
 import { createJpoVisitorName, isJpoRoomActive, readJpoConfig } from '../core/jpoConfig.js';
 import { DEFAULT_ROOM } from '../core/network.js';
-import { ASCENSION_SPECIALTIES, DEFAULT_SKIN, ULTIMATE_SECRET_SKIN_ID } from '../world/AvatarBuilder.js';
+import {
+  ASCENSION_SPECIALTIES,
+  DEFAULT_SKIN,
+  isLouisOmniscientSkinId,
+  LOUIS_OMNISCIENT_SKIN_ID,
+  ULTIMATE_SECRET_SKIN_ID
+} from '../world/AvatarBuilder.js';
 import { pickRandomSkin, renderSkinControls, SkinPreview3D } from './SkinCustomizer.js';
 
 function escapeHtml(text) {
@@ -275,12 +281,15 @@ export class MainMenu {
     renderSkinControls(this.skinIds, this.gameState, (updatedSkin) => {
       this.preview?.rebuild?.();
       if (this.gameState.isAuthenticated()) {
-        const nextSel = updatedSkin?.secretSkin
-          ? ULTIMATE_SECRET_SKIN_ID
-          : updatedSkin?.divineSpecialty ||
-            (updatedSkin?.battlePassTier
-              ? getBattlePassSkinId(updatedSkin.battlePassTier)
-              : 'standard');
+        const nextSel =
+          updatedSkin?.omniscientSkin || isLouisOmniscientSkinId(updatedSkin?.divineSpecialty)
+            ? LOUIS_OMNISCIENT_SKIN_ID
+            : updatedSkin?.secretSkin
+              ? ULTIMATE_SECRET_SKIN_ID
+              : updatedSkin?.divineSpecialty ||
+                (updatedSkin?.battlePassTier
+                  ? getBattlePassSkinId(updatedSkin.battlePassTier)
+                  : updatedSkin?.shopSkinId || 'standard');
         this.network.saveAccount({
           selectedSkin: nextSel,
           avatarCustomization: updatedSkin,

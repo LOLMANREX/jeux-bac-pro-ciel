@@ -278,7 +278,7 @@ export function applyLouisOmniscientSkin(baseSkin = {}) {
     ...normalized,
     outfitColor: LOUIS_OMNISCIENT_SKIN.primaryColor,
     outfitStyle: 'cyber',
-    divineSpecialty: null,
+    divineSpecialty: LOUIS_OMNISCIENT_SKIN_ID,
     omniscientSkin: true
   };
   delete out.secretSkin;
@@ -818,6 +818,10 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     headGroup.add(eye);
   });
 
+  const baseHatGroup = new THREE.Group();
+  baseHatGroup.name = 'avatar-base-hat';
+  headGroup.add(baseHatGroup);
+
   if (accessories.has('vr_gold')) {
     const goldMat = new THREE.MeshStandardMaterial({
       color: '#fbbf24',
@@ -834,16 +838,16 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     });
     const vrBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.15, 0.16), goldMat);
     vrBody.position.set(0, 0.04, 0.18);
-    headGroup.add(vrBody);
+    baseHatGroup.add(vrBody);
     const vrScreen = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.085, 0.02), vrScreenMat);
     vrScreen.position.set(0, 0.04, 0.258);
-    headGroup.add(vrScreen);
+    baseHatGroup.add(vrScreen);
     const sideBand = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.055, 0.38), goldMat);
     sideBand.position.set(0, 0.05, -0.01);
-    headGroup.add(sideBand);
+    baseHatGroup.add(sideBand);
     const topStrap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.36), goldMat);
     topStrap.position.set(0, 0.14, -0.01);
-    headGroup.add(topStrap);
+    baseHatGroup.add(topStrap);
   } else if (accessories.has('cyber_visor')) {
     const visorColor = showcase?.visorColor || mats.trimColor || '#22d3ee';
     const frameMat = new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.85, roughness: 0.22 });
@@ -855,47 +859,47 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     });
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.095, 0.12), glowMat);
     visor.position.set(0, 0.035, 0.165);
-    headGroup.add(visor);
+    baseHatGroup.add(visor);
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.032, 0.28), frameMat);
     bridge.position.set(0, 0.085, 0.07);
-    headGroup.add(bridge);
+    baseHatGroup.add(bridge);
     [-0.195, 0.195].forEach((ax) => {
       const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.11, 10), frameMat);
       pod.rotation.z = Math.PI / 2;
       pod.position.set(ax, 0.05, 0);
-      headGroup.add(pod);
+      baseHatGroup.add(pod);
       const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.24, 8), frameMat);
       ant.position.set(ax * 1.06, 0.19, -0.02);
-      headGroup.add(ant);
+      baseHatGroup.add(ant);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), glowMat);
       tip.position.set(ax * 1.06, 0.31, -0.02);
-      headGroup.add(tip);
+      baseHatGroup.add(tip);
     });
   } else if (skin.hat === 'glasses') {
     const gMat = new THREE.MeshStandardMaterial({ color: '#0284c7', metalness: 0.4 });
     [-0.075, 0.075].forEach((gx) => {
       const lens = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.03), gMat);
       lens.position.set(gx, 0.03, 0.18);
-      headGroup.add(lens);
+      baseHatGroup.add(lens);
     });
   } else if (skin.hat === 'cap') {
     const capMat = new THREE.MeshStandardMaterial({ color: skin.outfitColor, roughness: 0.5 });
     const crown = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.14, 0.37), capMat);
     crown.position.set(0, 0.19, 0);
-    headGroup.add(crown);
+    baseHatGroup.add(crown);
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.2), capMat);
     visor.position.set(0, 0.14, 0.22);
-    headGroup.add(visor);
+    baseHatGroup.add(visor);
   } else if (skin.hat === 'headset') {
     const bandMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.4 });
     const earMat = new THREE.MeshStandardMaterial({ color: skin.outfitColor, roughness: 0.4 });
     const band = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.06, 0.08), bandMat);
     band.position.set(0, 0.23, 0);
-    headGroup.add(band);
+    baseHatGroup.add(band);
     [-0.2, 0.2].forEach((hx) => {
       const cup = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.16), earMat);
       cup.position.set(hx, 0.03, 0);
-      headGroup.add(cup);
+      baseHatGroup.add(cup);
     });
   }
 
@@ -2037,8 +2041,24 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
 
   const omniscientCrownGroup = new THREE.Group();
   omniscientCrownGroup.name = 'omniscient-celestial-crown';
-  omniscientCrownGroup.position.set(0, 0.44, 0);
+  omniscientCrownGroup.position.set(0, 0.45, 0);
   headGroup.add(omniscientCrownGroup);
+
+  const omniscientLeftArmGroup = new THREE.Group();
+  omniscientLeftArmGroup.name = 'omniscient-left-bracer';
+  leftArm.add(omniscientLeftArmGroup);
+
+  const omniscientRightArmGroup = new THREE.Group();
+  omniscientRightArmGroup.name = 'omniscient-right-bracer';
+  rightArm.add(omniscientRightArmGroup);
+
+  const omniscientLeftLegGroup = new THREE.Group();
+  omniscientLeftLegGroup.name = 'omniscient-left-greave';
+  leftLeg.add(omniscientLeftLegGroup);
+
+  const omniscientRightLegGroup = new THREE.Group();
+  omniscientRightLegGroup.name = 'omniscient-right-greave';
+  rightLeg.add(omniscientRightLegGroup);
 
   let omniscientDynamicState = null;
 
@@ -2051,115 +2071,250 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     clearSubGroup(omniscientMotesGroup);
     clearSubGroup(omniscientMaskGroup);
     clearSubGroup(omniscientCrownGroup);
+    clearSubGroup(omniscientLeftArmGroup);
+    clearSubGroup(omniscientRightArmGroup);
+    clearSubGroup(omniscientLeftLegGroup);
+    clearSubGroup(omniscientRightLegGroup);
     omniscientDynamicState = null;
+
+    baseHatGroup.visible = !enabled;
+    hair.visible = !enabled;
 
     if (!enabled) {
       omniscientSkinGroup.visible = false;
       omniscientMaskGroup.visible = false;
       omniscientCrownGroup.visible = false;
+      omniscientLeftArmGroup.visible = false;
+      omniscientRightArmGroup.visible = false;
+      omniscientLeftLegGroup.visible = false;
+      omniscientRightLegGroup.visible = false;
       return;
     }
 
     omniscientSkinGroup.visible = true;
     omniscientMaskGroup.visible = true;
     omniscientCrownGroup.visible = true;
+    omniscientLeftArmGroup.visible = true;
+    omniscientRightArmGroup.visible = true;
+    omniscientLeftLegGroup.visible = true;
+    omniscientRightLegGroup.visible = true;
 
     const oSpec = LOUIS_OMNISCIENT_SKIN;
-    torsoMat.color.set(oSpec.armorColor);
-    torsoMat.metalness = 0.95;
-    torsoMat.roughness = 0.09;
+    torsoMat.color.set('#050814');
+    torsoMat.metalness = 0.94;
+    torsoMat.roughness = 0.11;
     torsoMat.emissive.set('#1e3a8a');
-    torsoMat.emissiveIntensity = 0.42;
+    torsoMat.emissiveIntensity = 0.4;
 
-    pantsMat.color.set(oSpec.pantsColor);
-    pantsMat.metalness = 0.86;
-    pantsMat.roughness = 0.16;
-    pantsMat.emissive.set('#0369a1');
-    pantsMat.emissiveIntensity = 0.28;
+    pantsMat.color.set('#040712');
+    pantsMat.metalness = 0.88;
+    pantsMat.roughness = 0.15;
+    pantsMat.emissive.set('#0c4a6e');
+    pantsMat.emissiveIntensity = 0.3;
 
     shoeMat.color.set(oSpec.primaryColor);
-    shoeMat.metalness = 0.94;
+    shoeMat.metalness = 0.95;
     shoeMat.roughness = 0.1;
 
     const voidObsidianMat = new THREE.MeshStandardMaterial({
-      color: '#040610',
-      metalness: 0.95,
-      roughness: 0.09,
-      emissive: '#0c4a6e',
-      emissiveIntensity: 0.35
+      color: '#050814',
+      metalness: 0.94,
+      roughness: 0.11,
+      emissive: '#0f2454',
+      emissiveIntensity: 0.36
+    });
+    const deepRoyalArmorMat = new THREE.MeshStandardMaterial({
+      color: '#0b132b',
+      metalness: 0.9,
+      roughness: 0.16,
+      emissive: '#1d4ed8',
+      emissiveIntensity: 0.3
     });
     const solarGoldMat = new THREE.MeshStandardMaterial({
       color: '#fde047',
       emissive: '#f59e0b',
-      emissiveIntensity: 2.15,
+      emissiveIntensity: 2.1,
       metalness: 0.96,
       roughness: 0.08
+    });
+    const burnishedGoldMat = new THREE.MeshStandardMaterial({
+      color: '#f59e0b',
+      emissive: '#b45309',
+      emissiveIntensity: 0.72,
+      metalness: 0.94,
+      roughness: 0.15
     });
     const astralCyanMat = new THREE.MeshStandardMaterial({
       color: '#e0f2fe',
       emissive: '#38bdf8',
-      emissiveIntensity: 2.35,
-      metalness: 0.9,
+      emissiveIntensity: 2.45,
+      metalness: 0.88,
       roughness: 0.08
+    });
+    const starlightCoreMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      emissive: '#bae6fd',
+      emissiveIntensity: 2.75,
+      metalness: 0.65,
+      roughness: 0.06
     });
     const plasmaRibbonMat = new THREE.MeshBasicMaterial({
       color: '#38bdf8',
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.62,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
-    const goldRibbonMat = new THREE.MeshBasicMaterial({
+    const goldFeatherMat = new THREE.MeshBasicMaterial({
       color: '#fde047',
       transparent: true,
-      opacity: 0.62,
-      side: THREE.DoubleSide
+      opacity: 0.7,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
     });
     const voidCloakMat = new THREE.MeshStandardMaterial({
-      color: '#070b1a',
-      metalness: 0.85,
-      roughness: 0.2,
-      emissive: '#1d4ed8',
-      emissiveIntensity: 0.35,
+      color: '#060b1d',
+      metalness: 0.82,
+      roughness: 0.22,
+      emissive: '#1e3a8a',
+      emissiveIntensity: 0.42,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.92,
       side: THREE.DoubleSide
     });
 
-    const chestArmor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.54, 0.46, 0.33),
+    const cuirassUpper = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.285, 0.38, 6),
       voidObsidianMat
     );
-    chestArmor.position.set(0, 1.13, 0);
-    omniscientArmorGroup.add(chestArmor);
+    cuirassUpper.rotation.y = Math.PI / 6;
+    cuirassUpper.scale.set(1.02, 1, 0.66);
+    cuirassUpper.position.set(0, 1.2, 0);
+    omniscientArmorGroup.add(cuirassUpper);
+
+    for (let r = 0; r < 3; r++) {
+      const rib = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.282 - r * 0.008, 0.272 - r * 0.008, 0.078, 6),
+        r === 1 ? deepRoyalArmorMat : voidObsidianMat
+      );
+      rib.rotation.y = Math.PI / 6;
+      rib.scale.set(1, 1, 0.64);
+      rib.position.set(0, 0.99 - r * 0.085, 0);
+      omniscientArmorGroup.add(rib);
+    }
 
     [-1, 1].forEach((side) => {
-      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 0.28), solarGoldMat);
-      collar.position.set(side * 0.16, 1.38, -0.02);
-      collar.rotation.z = side * -0.28;
-      omniscientArmorGroup.add(collar);
+      const chevronTrim = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.34, 0.026), solarGoldMat);
+      chevronTrim.position.set(side * 0.175, 1.19, 0.178);
+      chevronTrim.rotation.z = side * -0.26;
+      omniscientArmorGroup.add(chevronTrim);
+
+      const circuitVein = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.44, 0.018), astralCyanMat);
+      circuitVein.position.set(side * 0.125, 1.07, 0.174);
+      circuitVein.rotation.z = side * -0.14;
+      omniscientArmorGroup.add(circuitVein);
+
+      const gorgetWing = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.28, 0.24), voidObsidianMat);
+      gorgetWing.position.set(side * 0.185, 1.43, -0.05);
+      gorgetWing.rotation.z = side * -0.36;
+      gorgetWing.rotation.x = -0.22;
+      omniscientArmorGroup.add(gorgetWing);
+
+      const gorgetEdge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.3, 0.255), solarGoldMat);
+      gorgetEdge.position.set(side * 0.195, 1.435, -0.048);
+      gorgetEdge.rotation.z = side * -0.36;
+      gorgetEdge.rotation.x = -0.22;
+      omniscientArmorGroup.add(gorgetEdge);
+
+      const tasset = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.22), voidObsidianMat);
+      tasset.position.set(side * 0.225, 0.69, 0.01);
+      tasset.rotation.z = side * 0.22;
+      omniscientArmorGroup.add(tasset);
+
+      const tassetTrim = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.27, 0.235), solarGoldMat);
+      tassetTrim.position.set(side * 0.285, 0.68, 0.01);
+      tassetTrim.rotation.z = side * 0.22;
+      omniscientArmorGroup.add(tassetTrim);
     });
 
+    const gorgetBack = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.2, 0.22, 10, 1, true, Math.PI * 0.62, Math.PI * 0.76),
+      voidObsidianMat
+    );
+    gorgetBack.material.side = THREE.DoubleSide;
+    gorgetBack.position.set(0, 1.45, -0.03);
+    omniscientArmorGroup.add(gorgetBack);
+
+    const gorgetArch = new THREE.Mesh(
+      new THREE.TorusGeometry(0.23, 0.015, 8, 22, Math.PI * 0.85),
+      solarGoldMat
+    );
+    gorgetArch.position.set(0, 1.54, -0.04);
+    gorgetArch.rotation.x = Math.PI / 2 - 0.18;
+    gorgetArch.rotation.z = Math.PI * 0.575;
+    omniscientArmorGroup.add(gorgetArch);
+
+    const waistBelt = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.068, 0.31), burnishedGoldMat);
+    waistBelt.position.set(0, 0.76, 0);
+    omniscientArmorGroup.add(waistBelt);
+
+    const beltBuckle = new THREE.Mesh(new THREE.OctahedronGeometry(0.056, 0), solarGoldMat);
+    beltBuckle.scale.set(1.15, 1.15, 0.45);
+    beltBuckle.position.set(0, 0.76, 0.165);
+    omniscientArmorGroup.add(beltBuckle);
+
+    const beltGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), astralCyanMat);
+    beltGem.position.set(0, 0.76, 0.188);
+    omniscientArmorGroup.add(beltGem);
+
+    const frontTabardGroup = new THREE.Group();
+    frontTabardGroup.position.set(0, 0.73, 0.155);
+    const tabardCloth = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.42, 0.018), voidCloakMat);
+    tabardCloth.position.y = -0.21;
+    frontTabardGroup.add(tabardCloth);
+    const tabardSpine = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.39, 0.024), solarGoldMat);
+    tabardSpine.position.y = -0.2;
+    frontTabardGroup.add(tabardSpine);
+    const tabardTip = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), solarGoldMat);
+    tabardTip.scale.set(1.1, 1.5, 0.35);
+    tabardTip.position.y = -0.43;
+    frontTabardGroup.add(tabardTip);
+    const tabardRune = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), astralCyanMat);
+    tabardRune.position.set(0, -0.24, 0.018);
+    frontTabardGroup.add(tabardRune);
+    omniscientArmorGroup.add(frontTabardGroup);
+
     const chestEyeGroup = new THREE.Group();
-    chestEyeGroup.position.set(0, 1.16, 0.185);
-    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.016, 10, 28), solarGoldMat);
+    chestEyeGroup.position.set(0, 1.19, 0.196);
+    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.122, 0.014, 10, 32), solarGoldMat);
     chestEyeGroup.add(eyeRing);
-    const eyeSclera = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), astralCyanMat);
-    eyeSclera.scale.set(1.15, 0.72, 0.32);
+    const upperLid = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.012, 8, 20, Math.PI), burnishedGoldMat);
+    upperLid.position.set(0, -0.02, 0.008);
+    chestEyeGroup.add(upperLid);
+    const lowerLid = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.012, 8, 20, Math.PI), burnishedGoldMat);
+    lowerLid.rotation.z = Math.PI;
+    lowerLid.position.set(0, 0.02, 0.008);
+    chestEyeGroup.add(lowerLid);
+    const eyeSclera = new THREE.Mesh(new THREE.SphereGeometry(0.088, 16, 12), astralCyanMat);
+    eyeSclera.scale.set(1.18, 0.68, 0.3);
     chestEyeGroup.add(eyeSclera);
+    const eyeHalo = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.006, 6, 18), starlightCoreMat);
+    eyeHalo.position.z = 0.02;
+    chestEyeGroup.add(eyeHalo);
     const eyePupil = new THREE.Mesh(new THREE.OctahedronGeometry(0.044, 0), voidObsidianMat);
-    eyePupil.scale.set(0.65, 1.35, 0.45);
-    eyePupil.position.z = 0.022;
+    eyePupil.scale.set(0.58, 1.4, 0.45);
+    eyePupil.position.z = 0.024;
     chestEyeGroup.add(eyePupil);
     const eyeIris = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.008, 6, 4), solarGoldMat);
-    eyeIris.position.z = 0.024;
+    eyeIris.position.z = 0.027;
     chestEyeGroup.add(eyeIris);
     const chestArcs = [];
-    for (let a = 0; a < 4; a++) {
-      const arc = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.014, 0.014), solarGoldMat);
-      const ang = (a / 4) * Math.PI * 2;
-      arc.position.set(Math.cos(ang) * 0.145, Math.sin(ang) * 0.145, 0);
+    for (let a = 0; a < 6; a++) {
+      const arc = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.012, 0.012), a % 2 === 0 ? solarGoldMat : astralCyanMat);
+      const ang = (a / 6) * Math.PI * 2;
+      arc.position.set(Math.cos(ang) * 0.15, Math.sin(ang) * 0.15, 0);
       arc.rotation.z = ang + Math.PI / 2;
       chestEyeGroup.add(arc);
       chestArcs.push(arc);
@@ -2167,175 +2322,391 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     omniscientArmorGroup.add(chestEyeGroup);
 
     const pauldrons = [];
-    [-0.37, 0.37].forEach((px, idx) => {
+    [-0.36, 0.36].forEach((px, idx) => {
       const pGrp = new THREE.Group();
-      pGrp.position.set(px, 1.43, 0);
+      pGrp.position.set(px, 1.42, 0);
       const side = idx === 0 ? -1 : 1;
-      const basePlate = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), voidObsidianMat);
-      basePlate.scale.set(1.3, 0.62, 1.35);
-      pGrp.add(basePlate);
-      const goldFin = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.3, 0.24), solarGoldMat);
-      goldFin.position.set(side * 0.09, 0.12, -0.02);
-      goldFin.rotation.z = side * -0.48;
-      pGrp.add(goldFin);
-      const floatCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), astralCyanMat);
-      floatCrystal.scale.set(0.75, 1.7, 0.75);
-      floatCrystal.position.set(side * 0.15, 0.28, 0);
+      const baseShell = new THREE.Mesh(new THREE.OctahedronGeometry(0.155, 0), voidObsidianMat);
+      baseShell.scale.set(1.32, 0.58, 1.38);
+      pGrp.add(baseShell);
+      const midShell = new THREE.Mesh(new THREE.OctahedronGeometry(0.115, 0), burnishedGoldMat);
+      midShell.scale.set(1.25, 0.42, 1.25);
+      midShell.position.set(side * 0.02, 0.055, 0);
+      pGrp.add(midShell);
+      const wingBladeA = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.34, 0.16), solarGoldMat);
+      wingBladeA.position.set(side * 0.11, 0.14, -0.02);
+      wingBladeA.rotation.z = side * -0.52;
+      pGrp.add(wingBladeA);
+      const wingBladeB = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.24, 0.11), astralCyanMat);
+      wingBladeB.position.set(side * 0.15, 0.08, 0.04);
+      wingBladeB.rotation.z = side * -0.78;
+      pGrp.add(wingBladeB);
+      const floatCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), starlightCoreMat);
+      floatCrystal.scale.set(0.7, 1.8, 0.7);
+      floatCrystal.position.set(side * 0.15, 0.31, 0);
       pGrp.add(floatCrystal);
+      const crystalRing = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.007, 6, 16), solarGoldMat);
+      crystalRing.rotation.x = Math.PI / 2;
+      crystalRing.position.set(side * 0.15, 0.31, 0);
+      pGrp.add(crystalRing);
       omniscientArmorGroup.add(pGrp);
-      pauldrons.push({ grp: pGrp, crystal: floatCrystal, idx });
+      pauldrons.push({ grp: pGrp, crystal: floatCrystal, crystalRing, idx });
     });
+
+    const wristRings = [];
+    [
+      { grp: omniscientLeftArmGroup, side: -1 },
+      { grp: omniscientRightArmGroup, side: 1 }
+    ].forEach(({ grp, side }, idx) => {
+      const bracer = new THREE.Mesh(new THREE.BoxGeometry(0.168, 0.28, 0.188), voidObsidianMat);
+      bracer.position.set(0, -0.35, 0);
+      grp.add(bracer);
+      const bracerTrimTop = new THREE.Mesh(new THREE.BoxGeometry(0.182, 0.032, 0.202), solarGoldMat);
+      bracerTrimTop.position.set(0, -0.22, 0);
+      grp.add(bracerTrimTop);
+      const bracerVein = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.24, 0.04), astralCyanMat);
+      bracerVein.position.set(side * 0.088, -0.35, 0);
+      grp.add(bracerVein);
+      const knuckle = new THREE.Mesh(new THREE.OctahedronGeometry(0.04, 0), solarGoldMat);
+      knuckle.scale.set(0.8, 0.55, 1.15);
+      knuckle.position.set(side * 0.04, -0.56, 0.05);
+      grp.add(knuckle);
+      const wRing = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.01, 8, 22), solarGoldMat);
+      wRing.rotation.x = Math.PI / 2;
+      wRing.position.set(0, -0.5, 0);
+      grp.add(wRing);
+      wristRings.push({ mesh: wRing, idx });
+    });
+
+    const ankleRings = [];
+    [omniscientLeftLegGroup, omniscientRightLegGroup].forEach((grp, idx) => {
+      const shinPlate = new THREE.Mesh(new THREE.BoxGeometry(0.184, 0.34, 0.202), voidObsidianMat);
+      shinPlate.position.set(0, -0.45, 0.008);
+      grp.add(shinPlate);
+      const kneeDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.054, 0), solarGoldMat);
+      kneeDiamond.scale.set(1.1, 1.35, 0.42);
+      kneeDiamond.position.set(0, -0.26, 0.105);
+      grp.add(kneeDiamond);
+      const shinStrip = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.28, 0.022), astralCyanMat);
+      shinStrip.position.set(0, -0.45, 0.108);
+      grp.add(shinStrip);
+      const toeGuard = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), solarGoldMat);
+      toeGuard.scale.set(1.25, 0.55, 1.4);
+      toeGuard.position.set(0, -0.66, 0.125);
+      grp.add(toeGuard);
+      const aRing = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.011, 8, 24), astralCyanMat);
+      aRing.rotation.x = Math.PI / 2;
+      aRing.position.set(0, -0.58, 0.01);
+      grp.add(aRing);
+      ankleRings.push({ mesh: aRing, idx });
+    });
+
+    const backClasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), solarGoldMat);
+    backClasp.scale.set(1.3, 1.1, 0.4);
+    backClasp.position.set(0, 1.36, -0.17);
+    omniscientArmorGroup.add(backClasp);
 
     const cloakTails = [];
-    for (let c = 0; c < 5; c++) {
-      const xOff = (c - 2) * 0.11;
-      const len = 1.06 - Math.abs(c - 2) * 0.11;
+    const cloakCount = 7;
+    for (let c = 0; c < cloakCount; c++) {
+      const normIdx = c - 3;
+      const dist = Math.abs(normIdx);
+      const xOff = normIdx * 0.088;
+      const len = 1.18 - dist * 0.12;
+      const width = 0.088 - dist * 0.006;
       const tailGrp = new THREE.Group();
-      tailGrp.position.set(xOff, 1.32, -0.19 - (c % 2) * 0.03);
-      const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.092, len, 0.018), voidCloakMat);
+      tailGrp.position.set(xOff, 1.35 - dist * 0.015, -0.185 - (3 - dist) * 0.014);
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(width, len, 0.015), voidCloakMat);
       cloth.position.y = -len * 0.5;
       tailGrp.add(cloth);
-      const edgeTrim = new THREE.Mesh(
-        new THREE.BoxGeometry(0.022, len * 0.96, 0.022),
+      const spine = new THREE.Mesh(
+        new THREE.BoxGeometry(0.018, len * 0.96, 0.02),
         c % 2 === 0 ? solarGoldMat : astralCyanMat
       );
-      edgeTrim.position.y = -len * 0.5;
-      tailGrp.add(edgeTrim);
-      const tipGem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.034, 0),
-        c === 2 ? solarGoldMat : astralCyanMat
+      spine.position.y = -len * 0.5;
+      tailGrp.add(spine);
+      const midRune = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.024, 0),
+        c % 2 === 0 ? astralCyanMat : solarGoldMat
       );
-      tipGem.position.y = -len - 0.03;
+      midRune.scale.set(1, 1.4, 0.4);
+      midRune.position.set(0, -len * 0.62, -0.012);
+      tailGrp.add(midRune);
+      const tipGem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.032, 0),
+        normIdx === 0 ? starlightCoreMat : c % 2 === 0 ? solarGoldMat : astralCyanMat
+      );
+      tipGem.scale.set(0.9, 1.65, 0.65);
+      tipGem.position.y = -len - 0.032;
       tailGrp.add(tipGem);
       omniscientArmorGroup.add(tailGrp);
-      cloakTails.push({ grp: tailGrp, idx: c });
+      cloakTails.push({ grp: tailGrp, idx: c, dist });
     }
 
-    [-0.12, 0.12].forEach((ax) => {
-      const ankleRing = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.012, 8, 24), astralCyanMat);
-      ankleRing.rotation.x = Math.PI / 2;
-      ankleRing.position.set(ax, 0.12, 0);
-      omniscientArmorGroup.add(ankleRing);
+    const maskBrow = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.05), voidObsidianMat);
+    maskBrow.position.set(0, 0.105, 0.165);
+    omniscientMaskGroup.add(maskBrow);
+
+    const maskNose = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), burnishedGoldMat);
+    maskNose.scale.set(0.55, 2.2, 0.6);
+    maskNose.position.set(0, 0.01, 0.186);
+    omniscientMaskGroup.add(maskNose);
+
+    const maskChin = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.18, 4), voidObsidianMat);
+    maskChin.rotation.x = Math.PI;
+    maskChin.rotation.y = Math.PI / 4;
+    maskChin.scale.set(1.25, 1, 0.45);
+    maskChin.position.set(0, -0.085, 0.168);
+    omniscientMaskGroup.add(maskChin);
+
+    const hoodCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.225, 0.245, 0.18, 8),
+      voidObsidianMat
+    );
+    hoodCap.rotation.y = Math.PI / 8;
+    hoodCap.position.set(0, 0.165, -0.015);
+    omniscientMaskGroup.add(hoodCap);
+
+    const hoodCrest = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.42), solarGoldMat);
+    hoodCrest.position.set(0, 0.235, -0.01);
+    omniscientMaskGroup.add(hoodCrest);
+
+    [-1, 1].forEach((side) => {
+      const cheekPlate = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.24, 0.042), voidObsidianMat);
+      cheekPlate.position.set(side * 0.095, -0.015, 0.168);
+      cheekPlate.rotation.y = side * 0.24;
+      omniscientMaskGroup.add(cheekPlate);
+
+      const cheekFiligree = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.29, 0.055), solarGoldMat);
+      cheekFiligree.position.set(side * 0.162, 0.01, 0.155);
+      cheekFiligree.rotation.z = side * 0.08;
+      omniscientMaskGroup.add(cheekFiligree);
+
+      const templeWing = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.28), voidObsidianMat);
+      templeWing.position.set(side * 0.195, 0.115, -0.03);
+      templeWing.rotation.z = side * -0.18;
+      templeWing.rotation.x = 0.25;
+      omniscientMaskGroup.add(templeWing);
+
+      const templeTrim = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.04, 0.32), solarGoldMat);
+      templeTrim.position.set(side * 0.205, 0.145, -0.035);
+      templeTrim.rotation.x = 0.28;
+      omniscientMaskGroup.add(templeTrim);
+
+      const templeRune = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.024, 0.2), astralCyanMat);
+      templeRune.position.set(side * 0.208, 0.095, -0.02);
+      omniscientMaskGroup.add(templeRune);
+
+      const slitEye = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.024, 0.024), starlightCoreMat);
+      slitEye.position.set(side * 0.078, 0.036, 0.194);
+      slitEye.rotation.z = side * 0.22;
+      omniscientMaskGroup.add(slitEye);
+
+      const eyeBrowGold = new THREE.Mesh(new THREE.BoxGeometry(0.102, 0.012, 0.024), solarGoldMat);
+      eyeBrowGold.position.set(side * 0.08, 0.058, 0.195);
+      eyeBrowGold.rotation.z = side * 0.22;
+      omniscientMaskGroup.add(eyeBrowGold);
+
+      const tearRune = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.012, 0.016), astralCyanMat);
+      tearRune.position.set(side * 0.075, -0.005, 0.19);
+      tearRune.rotation.z = side * -0.35;
+      omniscientMaskGroup.add(tearRune);
     });
 
-    const maskPlate = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.37, 0.08), voidObsidianMat);
-    maskPlate.position.set(0, 0.01, 0.155);
-    omniscientMaskGroup.add(maskPlate);
-    [-1, 1].forEach((side) => {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.34, 0.09), solarGoldMat);
-      frame.position.set(side * 0.165, 0.01, 0.158);
-      omniscientMaskGroup.add(frame);
-      const slitEye = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.024, 0.028), solarGoldMat);
-      slitEye.position.set(side * 0.08, 0.03, 0.2);
-      slitEye.rotation.z = side * 0.16;
-      omniscientMaskGroup.add(slitEye);
-    });
     const thirdEyeRim = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.009, 6, 4), solarGoldMat);
-    thirdEyeRim.position.set(0, 0.115, 0.205);
+    thirdEyeRim.position.set(0, 0.122, 0.198);
     omniscientMaskGroup.add(thirdEyeRim);
-    const thirdEyeCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), astralCyanMat);
-    thirdEyeCore.scale.set(0.8, 1.3, 0.6);
-    thirdEyeCore.position.set(0, 0.115, 0.21);
+    const thirdEyeOuter = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.005, 6, 16), astralCyanMat);
+    thirdEyeOuter.position.set(0, 0.122, 0.195);
+    omniscientMaskGroup.add(thirdEyeOuter);
+    const thirdEyeCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.027, 0), starlightCoreMat);
+    thirdEyeCore.scale.set(0.75, 1.35, 0.6);
+    thirdEyeCore.position.set(0, 0.122, 0.204);
     omniscientMaskGroup.add(thirdEyeCore);
 
-    const crownBase = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.02, 10, 32), solarGoldMat);
+    const crownBase = new THREE.Mesh(new THREE.TorusGeometry(0.295, 0.018, 10, 36), solarGoldMat);
     crownBase.rotation.x = Math.PI / 2;
     omniscientCrownGroup.add(crownBase);
-    const crownUpper = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.014, 8, 28), astralCyanMat);
+    const crownUpper = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.013, 8, 6), astralCyanMat);
     crownUpper.rotation.x = Math.PI / 2;
-    crownUpper.position.y = 0.065;
+    crownUpper.position.y = 0.07;
     omniscientCrownGroup.add(crownUpper);
+    const crownMeridian = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.009, 8, 32), burnishedGoldMat);
+    crownMeridian.rotation.x = Math.PI / 2 + 0.35;
+    crownMeridian.position.y = 0.035;
+    omniscientCrownGroup.add(crownMeridian);
+
     const crownSpikes = [];
-    const spikeGeo = new THREE.ConeGeometry(0.034, 0.16, 4);
+    const spikeGeo = new THREE.ConeGeometry(0.028, 0.17, 4);
+    const spikeGemGeo = new THREE.OctahedronGeometry(0.022, 0);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
+      const spireGrp = new THREE.Group();
+      const heightBoost = i === 0 ? 1.32 : i === 1 || i === 5 ? 1.08 : 0.92;
       const spike = new THREE.Mesh(spikeGeo, i % 2 === 0 ? solarGoldMat : astralCyanMat);
-      spike.position.set(Math.cos(a) * 0.27, 0.09, Math.sin(a) * 0.27);
-      omniscientCrownGroup.add(spike);
-      crownSpikes.push({ mesh: spike, baseAngle: a, idx: i });
+      spike.scale.set(1, heightBoost, 1);
+      spireGrp.add(spike);
+      const gem = new THREE.Mesh(spikeGemGeo, i === 0 ? starlightCoreMat : i % 2 === 0 ? astralCyanMat : solarGoldMat);
+      gem.position.y = 0.105 * heightBoost;
+      spireGrp.add(gem);
+      spireGrp.position.set(Math.cos(a) * 0.285, 0.09, Math.sin(a) * 0.285);
+      omniscientCrownGroup.add(spireGrp);
+      crownSpikes.push({ mesh: spireGrp, baseAngle: a, idx: i });
     }
-    const zenithEye = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), astralCyanMat);
-    zenithEye.scale.set(0.75, 1.65, 0.75);
-    zenithEye.position.set(0, 0.16, 0);
+    const zenithEye = new THREE.Group();
+    zenithEye.position.set(0, 0.18, 0);
+    const zenithCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.056, 0), starlightCoreMat);
+    zenithCore.scale.set(0.72, 1.65, 0.72);
+    zenithEye.add(zenithCore);
+    const zenithCage = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.088, 0),
+      new THREE.MeshBasicMaterial({ color: '#fde047', wireframe: true })
+    );
+    zenithEye.add(zenithCage);
     omniscientCrownGroup.add(zenithEye);
 
-    omniscientWheelGroup.position.set(0, 1.56, -0.34);
-    const wheelOuter = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.022, 10, 48), solarGoldMat);
+    omniscientWheelGroup.position.set(0, 1.6, -0.36);
+    const wheelOuter = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.02, 10, 48), solarGoldMat);
     omniscientWheelGroup.add(wheelOuter);
-    const wheelMid = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.015, 8, 36), astralCyanMat);
+    const wheelMid = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.015, 8, 40), astralCyanMat);
+    wheelMid.position.z = 0.015;
     omniscientWheelGroup.add(wheelMid);
-    const wheelHex = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.014, 8, 6), solarGoldMat);
+    const wheelHex = new THREE.Group();
+    const hexTriA = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.012, 8, 3), solarGoldMat);
+    const hexTriB = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.012, 8, 3), astralCyanMat);
+    hexTriB.rotation.z = Math.PI;
+    const hexInnerDial = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.01, 8, 24), burnishedGoldMat);
+    wheelHex.add(hexTriA, hexTriB, hexInnerDial);
+    wheelHex.position.z = 0.025;
     omniscientWheelGroup.add(wheelHex);
+    const wheelGyro = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.009, 8, 36), burnishedGoldMat);
+    wheelGyro.rotation.y = 0.48;
+    omniscientWheelGroup.add(wheelGyro);
 
-    const wheelRayGeo = new THREE.BoxGeometry(0.022, 0.16, 0.018);
-    for (let r = 0; r < 12; r++) {
-      const ang = (r / 12) * Math.PI * 2;
-      const ray = new THREE.Mesh(wheelRayGeo, r % 2 === 0 ? solarGoldMat : astralCyanMat);
-      const rad = r % 2 === 0 ? 0.77 : 0.73;
+    const wheelLongRayGeo = new THREE.ConeGeometry(0.02, 0.22, 4);
+    const wheelShortRayGeo = new THREE.BoxGeometry(0.014, 0.13, 0.014);
+    for (let r = 0; r < 16; r++) {
+      const ang = (r / 16) * Math.PI * 2;
+      const isMajor = r % 2 === 0;
+      const ray = new THREE.Mesh(
+        isMajor ? wheelLongRayGeo : wheelShortRayGeo,
+        isMajor ? solarGoldMat : astralCyanMat
+      );
+      const rad = isMajor ? 0.83 : 0.77;
       ray.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad, 0);
-      ray.rotation.z = ang + Math.PI / 2;
+      ray.rotation.z = ang - Math.PI / 2;
       omniscientWheelGroup.add(ray);
     }
 
-    const wheelEyeRingGeo = new THREE.TorusGeometry(0.055, 0.011, 8, 16);
-    const wheelEyeIrisGeo = new THREE.OctahedronGeometry(0.032, 0);
+    const wheelEyeRingGeo = new THREE.TorusGeometry(0.054, 0.01, 8, 18);
+    const wheelEyeScleraGeo = new THREE.SphereGeometry(0.036, 10, 8);
+    const wheelEyeIrisGeo = new THREE.OctahedronGeometry(0.022, 0);
     const wheelEyes = [];
     for (let e = 0; e < 8; e++) {
       const ang = (e / 8) * Math.PI * 2;
       const eyeGrp = new THREE.Group();
-      eyeGrp.position.set(Math.cos(ang) * 0.6, Math.sin(ang) * 0.6, 0.018);
+      eyeGrp.position.set(Math.cos(ang) * 0.62, Math.sin(ang) * 0.62, 0.024);
       const rim = new THREE.Mesh(wheelEyeRingGeo, solarGoldMat);
       eyeGrp.add(rim);
-      const iris = new THREE.Mesh(wheelEyeIrisGeo, astralCyanMat);
-      iris.scale.set(0.85, 1.25, 0.55);
+      const sclera = new THREE.Mesh(wheelEyeScleraGeo, astralCyanMat);
+      sclera.scale.set(1.15, 0.72, 0.35);
+      eyeGrp.add(sclera);
+      const iris = new THREE.Mesh(wheelEyeIrisGeo, voidObsidianMat);
+      iris.scale.set(0.55, 1.3, 0.65);
+      iris.position.z = 0.014;
       eyeGrp.add(iris);
       omniscientWheelGroup.add(eyeGrp);
-      wheelEyes.push({ grp: eyeGrp, iris, idx: e });
+      wheelEyes.push({ grp: eyeGrp, iris, sclera, idx: e });
     }
 
     const wingTiers = [
-      { y: 1.44, z: -0.22, span: 0.76, angle: 0.56, speed: 2.6, phase: 0 },
-      { y: 1.18, z: -0.24, span: 0.66, angle: 0.16, speed: 2.8, phase: 0.9 },
-      { y: 0.92, z: -0.22, span: 0.52, angle: -0.28, speed: 3.0, phase: 1.8 }
+      { y: 1.48, z: -0.22, span: 0.92, angle: 0.62, sweep: 0.24, feathers: 6, phase: 0 },
+      { y: 1.22, z: -0.25, span: 0.78, angle: 0.14, sweep: 0.2, feathers: 6, phase: 0.95 },
+      { y: 0.96, z: -0.23, span: 0.6, angle: -0.32, sweep: 0.16, feathers: 5, phase: 1.9 }
     ];
-    const featherGeo = new THREE.OctahedronGeometry(0.5, 0);
-    const jointGeo = new THREE.OctahedronGeometry(0.036, 0);
+    const featherBladeGeo = new THREE.OctahedronGeometry(0.5, 0);
+    const featherFilamentGeo = new THREE.BoxGeometry(0.82, 0.012, 0.012);
+    const jointGeo = new THREE.OctahedronGeometry(0.032, 0);
     const seraphicWings = [];
     for (const side of [-1, 1]) {
       wingTiers.forEach((tier, tIdx) => {
         const wGrp = new THREE.Group();
-        wGrp.position.set(side * 0.18, tier.y, tier.z);
-        const spine = new THREE.Mesh(
-          new THREE.BoxGeometry(tier.span * 0.72, 0.032, 0.024),
+        wGrp.position.set(side * 0.16, tier.y, tier.z);
+
+        const rootJoint = new THREE.Mesh(jointGeo, solarGoldMat);
+        rootJoint.scale.set(1.25, 1.25, 1.25);
+        wGrp.add(rootJoint);
+
+        const innerLen = tier.span * 0.44;
+        const innerSpine = new THREE.Mesh(
+          new THREE.BoxGeometry(innerLen, 0.028, 0.022),
           solarGoldMat
         );
-        spine.position.set(side * tier.span * 0.34, 0.06, 0);
-        spine.rotation.z = side * tier.angle;
-        wGrp.add(spine);
+        innerSpine.position.set(
+          side * innerLen * 0.46,
+          Math.sin(tier.angle + 0.14) * innerLen * 0.46,
+          -0.02
+        );
+        innerSpine.rotation.z = side * (tier.angle + 0.14);
+        wGrp.add(innerSpine);
 
-        for (let f = 0; f < 4; f++) {
-          const frac = f / 3;
-          const len = tier.span * (0.95 - frac * 0.34);
+        const elbowX = side * Math.cos(tier.angle + 0.14) * innerLen * 0.92;
+        const elbowY = Math.sin(tier.angle + 0.14) * innerLen * 0.92;
+        const elbowGem = new THREE.Mesh(jointGeo, astralCyanMat);
+        elbowGem.position.set(elbowX, elbowY, -0.025);
+        wGrp.add(elbowGem);
+
+        const outerLen = tier.span * 0.56;
+        const outerSpine = new THREE.Mesh(
+          new THREE.BoxGeometry(outerLen, 0.022, 0.018),
+          burnishedGoldMat
+        );
+        outerSpine.position.set(
+          elbowX + side * Math.cos(tier.angle - 0.12) * outerLen * 0.48,
+          elbowY + Math.sin(tier.angle - 0.12) * outerLen * 0.48,
+          -0.045
+        );
+        outerSpine.rotation.z = side * (tier.angle - 0.12);
+        wGrp.add(outerSpine);
+
+        for (let f = 0; f < tier.feathers; f++) {
+          const frac = f / Math.max(1, tier.feathers - 1);
+          const fLen = tier.span * (0.98 - frac * 0.46);
+          const fAngle = tier.angle + 0.16 - frac * (0.62 + tier.sweep);
+          const anchorFrac = 0.24 + (1 - frac) * 0.62;
+          const ax = side * (0.14 + anchorFrac * tier.span * 0.42);
+          const ay = Math.sin(tier.angle + 0.08) * anchorFrac * tier.span * 0.36 - frac * 0.095;
+          const az = -0.02 - frac * 0.022;
+
+          const fPivot = new THREE.Group();
+          fPivot.position.set(ax, ay, az);
+          fPivot.rotation.z = side * fAngle;
+
           const feather = new THREE.Mesh(
-            featherGeo,
-            f % 2 === 0 ? plasmaRibbonMat : goldRibbonMat
+            featherBladeGeo,
+            f % 2 === 0 ? plasmaRibbonMat : goldFeatherMat
           );
-          feather.scale.set(len, 0.095 - frac * 0.018, 0.022);
-          feather.position.set(
-            side * (0.28 + len * 0.34),
-            0.14 - f * 0.095 + tier.angle * 0.12,
-            -0.015 * f
-          );
-          feather.rotation.z = side * (tier.angle - f * 0.18);
-          wGrp.add(feather);
+          feather.scale.set(fLen, 0.088 - frac * 0.018, 0.016);
+          feather.position.set(side * fLen * 0.48, 0, 0);
+          fPivot.add(feather);
 
-          const tipNode = new THREE.Mesh(jointGeo, f === 0 ? solarGoldMat : astralCyanMat);
-          tipNode.position.set(
-            side * (0.28 + len * 0.8),
-            0.14 - f * 0.095 + Math.sin(tier.angle - f * 0.18) * len * 0.36,
-            -0.015 * f
+          const filament = new THREE.Mesh(
+            featherFilamentGeo,
+            f === 0 ? starlightCoreMat : f % 2 === 0 ? astralCyanMat : solarGoldMat
           );
-          wGrp.add(tipNode);
+          filament.scale.set(fLen, 1, 1);
+          filament.position.set(side * fLen * 0.46, 0, 0.006);
+          fPivot.add(filament);
+
+          const tipNode = new THREE.Mesh(
+            jointGeo,
+            f === 0 ? starlightCoreMat : f % 2 === 0 ? solarGoldMat : astralCyanMat
+          );
+          tipNode.scale.set(0.68, 0.68, 0.68);
+          tipNode.position.set(side * fLen * 0.96, 0, 0);
+          fPivot.add(tipNode);
+
+          wGrp.add(fPivot);
         }
 
         omniscientWingsGroup.add(wGrp);
@@ -2343,10 +2714,15 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
       });
     }
 
-    const relicOrbitRing = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.012, 8, 48), solarGoldMat);
-    relicOrbitRing.rotation.x = Math.PI / 2 + 0.22;
+    const relicOrbitRing = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.011, 8, 52), solarGoldMat);
+    relicOrbitRing.rotation.x = Math.PI / 2 + 0.24;
     relicOrbitRing.position.y = 1.24;
     omniscientRelicsGroup.add(relicOrbitRing);
+
+    const relicSubRing = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.006, 6, 48), astralCyanMat);
+    relicSubRing.rotation.x = Math.PI / 2 - 0.18;
+    relicSubRing.position.y = 1.24;
+    omniscientRelicsGroup.add(relicSubRing);
 
     const cielRelics = [];
     const relicConfigs = [
@@ -2361,113 +2737,152 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
       const accentMat = new THREE.MeshStandardMaterial({
         color: cfg.color,
         emissive: cfg.color,
-        emissiveIntensity: 2.0,
-        metalness: 0.85,
-        roughness: 0.14
+        emissiveIntensity: 2.1,
+        metalness: 0.88,
+        roughness: 0.12
       });
       if (cfg.id === 'cyber') {
-        const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.022, 6), accentMat);
+        const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.072, 0.022, 6), accentMat);
         shield.rotation.x = Math.PI / 2;
         rGrp.add(shield);
-        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), solarGoldMat);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.096, 0.008, 6, 6), solarGoldMat);
+        rGrp.add(rim);
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), starlightCoreMat);
         rGrp.add(core);
       } else if (cfg.id === 'reseaux') {
         const net = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(0.075, 0),
+          new THREE.IcosahedronGeometry(0.074, 0),
           new THREE.MeshBasicMaterial({ color: cfg.color, wireframe: true })
         );
         rGrp.add(net);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.01, 6, 20), solarGoldMat);
-        ring.rotation.x = Math.PI / 2;
-        rGrp.add(ring);
+        const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.096, 0.009, 6, 20), solarGoldMat);
+        ringA.rotation.x = Math.PI / 2;
+        rGrp.add(ringA);
+        const node = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), starlightCoreMat);
+        rGrp.add(node);
       } else if (cfg.id === 'electronique') {
-        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.034, 0.14, 10), solarGoldMat);
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.036, 0.145, 8), solarGoldMat);
         rGrp.add(core);
-        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.012, 6, 16), accentMat);
-        coil.rotation.x = Math.PI / 2;
-        rGrp.add(coil);
+        const coilA = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.011, 6, 16), accentMat);
+        coilA.rotation.x = Math.PI / 2;
+        coilA.position.y = 0.02;
+        rGrp.add(coilA);
+        const coilB = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.009, 6, 16), astralCyanMat);
+        coilB.rotation.x = Math.PI / 2;
+        coilB.position.y = -0.025;
+        rGrp.add(coilB);
+        const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), starlightCoreMat);
+        spark.position.y = 0.09;
+        rGrp.add(spark);
       } else if (cfg.id === 'systemes') {
         const box = new THREE.Mesh(
-          new THREE.BoxGeometry(0.11, 0.11, 0.11),
+          new THREE.BoxGeometry(0.112, 0.112, 0.112),
           new THREE.MeshBasicMaterial({ color: cfg.color, wireframe: true })
         );
         rGrp.add(box);
-        const kernel = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), solarGoldMat);
+        const innerBox = new THREE.Mesh(
+          new THREE.BoxGeometry(0.068, 0.068, 0.068),
+          new THREE.MeshBasicMaterial({ color: '#fde047', wireframe: true })
+        );
+        rGrp.add(innerBox);
+        const kernel = new THREE.Mesh(new THREE.OctahedronGeometry(0.034, 0), starlightCoreMat);
         rGrp.add(kernel);
       } else {
-        const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.078, 0), accentMat);
+        const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), accentMat);
+        prism.scale.set(0.85, 1.35, 0.85);
         rGrp.add(prism);
-        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.01, 6, 18), solarGoldMat);
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.102, 0.009, 6, 18), solarGoldMat);
         rGrp.add(halo);
+        const wave = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.007, 6, 16), astralCyanMat);
+        wave.rotation.x = Math.PI / 2;
+        rGrp.add(wave);
       }
       omniscientRelicsGroup.add(rGrp);
       cielRelics.push({ grp: rGrp, phase: (idx / relicConfigs.length) * Math.PI * 2, idx });
     });
 
-    const floorGoldRing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.024, 10, 48), solarGoldMat);
+    const floorGoldRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.022, 10, 48), solarGoldMat);
     floorGoldRing.rotation.x = Math.PI / 2;
     floorGoldRing.position.y = 0.032;
     omniscientSanctuaryGroup.add(floorGoldRing);
 
+    const floorOctagramGroup = new THREE.Group();
+    floorOctagramGroup.position.y = 0.026;
+    const sqA = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.012, 6, 4), astralCyanMat);
+    sqA.rotation.x = Math.PI / 2;
+    const sqB = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.012, 6, 4), solarGoldMat);
+    sqB.rotation.x = Math.PI / 2;
+    sqB.rotation.z = Math.PI / 4;
+    floorOctagramGroup.add(sqA, sqB);
+    omniscientSanctuaryGroup.add(floorOctagramGroup);
+
     const floorOctagon = new THREE.Mesh(
-      new THREE.RingGeometry(0.56, 0.76, 8),
+      new THREE.RingGeometry(0.46, 0.64, 8),
       new THREE.MeshBasicMaterial({
         color: '#38bdf8',
         transparent: true,
-        opacity: 0.68,
-        side: THREE.DoubleSide
+        opacity: 0.56,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
       })
     );
     floorOctagon.rotation.x = -Math.PI / 2;
-    floorOctagon.position.y = 0.024;
+    floorOctagon.position.y = 0.022;
     omniscientSanctuaryGroup.add(floorOctagon);
 
     const floorPillars = [];
-    const pillarGeo = new THREE.OctahedronGeometry(0.048, 0);
+    const pillarShaftGeo = new THREE.OctahedronGeometry(0.044, 0);
+    const pillarRingGeo = new THREE.TorusGeometry(0.064, 0.007, 6, 12);
     for (let p = 0; p < 4; p++) {
       const a = (p / 4) * Math.PI * 2;
-      const pil = new THREE.Mesh(pillarGeo, solarGoldMat);
-      pil.scale.set(0.7, 1.85, 0.7);
-      pil.position.set(Math.cos(a) * 0.88, 0.14, Math.sin(a) * 0.88);
-      omniscientSanctuaryGroup.add(pil);
-      floorPillars.push({ mesh: pil, angle: a, idx: p });
+      const pilGrp = new THREE.Group();
+      const pil = new THREE.Mesh(pillarShaftGeo, p % 2 === 0 ? solarGoldMat : astralCyanMat);
+      pil.scale.set(0.68, 2.05, 0.68);
+      pilGrp.add(pil);
+      const pilHalo = new THREE.Mesh(pillarRingGeo, p % 2 === 0 ? astralCyanMat : solarGoldMat);
+      pilHalo.rotation.x = Math.PI / 2;
+      pilGrp.add(pilHalo);
+      pilGrp.position.set(Math.cos(a) * 0.9, 0.16, Math.sin(a) * 0.9);
+      omniscientSanctuaryGroup.add(pilGrp);
+      floorPillars.push({ mesh: pilGrp, angle: a, idx: p });
     }
 
-    const ophanimRingA = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.016, 10, 40), solarGoldMat);
-    ophanimRingA.position.y = 1.15;
+    const ophanimRingA = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.013, 10, 44), solarGoldMat);
+    ophanimRingA.position.y = 1.18;
     omniscientSanctuaryGroup.add(ophanimRingA);
 
-    const ophanimRingB = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.014, 10, 36), astralCyanMat);
-    ophanimRingB.position.y = 1.15;
+    const ophanimRingB = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.011, 10, 40), astralCyanMat);
+    ophanimRingB.position.y = 1.18;
     omniscientSanctuaryGroup.add(ophanimRingB);
 
     const omniscientGlowMat = new THREE.MeshBasicMaterial({
       color: '#38bdf8',
       transparent: true,
-      opacity: 0.17,
+      opacity: 0.14,
       depthWrite: false,
       blending: THREE.AdditiveBlending
     });
-    const omniscientGlowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.92, 12, 10), omniscientGlowMat);
+    const omniscientGlowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.94, 14, 12), omniscientGlowMat);
     omniscientGlowMesh.position.set(0, 1.32, 0);
     omniscientSanctuaryGroup.add(omniscientGlowMesh);
 
     const omniscientMotes = [];
-    const oMoteGeo = new THREE.OctahedronGeometry(0.034, 0);
+    const oMoteGeo = new THREE.OctahedronGeometry(0.032, 0);
     for (let m = 0; m < 28; m++) {
       const mMat = new THREE.MeshBasicMaterial({
-        color: m % 3 === 0 ? '#fde047' : m % 2 === 0 ? '#38bdf8' : '#e0f2fe',
+        color: m % 3 === 0 ? '#fde047' : m % 2 === 0 ? '#38bdf8' : '#f0f9ff',
         transparent: true,
-        opacity: 0.88
+        opacity: 0.9
       });
       const mMesh = new THREE.Mesh(oMoteGeo, mMat);
       omniscientMotesGroup.add(mMesh);
       omniscientMotes.push({
         mesh: mMesh,
         phase: (m / 28) * Math.PI * 2,
-        radius: 0.42 + (m % 5) * 0.11,
-        speed: 1.85 + (m % 4) * 0.35,
-        yOffset: (m / 28) * 2.25
+        radius: 0.44 + (m % 5) * 0.11,
+        speed: 1.7 + (m % 4) * 0.35,
+        yOffset: (m / 28) * 2.3
       });
     }
 
@@ -2476,22 +2891,31 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
       eyePupil,
       eyeIris,
       chestArcs,
+      frontTabardGroup,
       pauldrons,
+      wristRings,
+      ankleRings,
       cloakTails,
       thirdEyeRim,
+      thirdEyeOuter,
       thirdEyeCore,
       crownBase,
       crownUpper,
+      crownMeridian,
       crownSpikes,
       zenithEye,
+      zenithCage,
       wheelOuter,
       wheelMid,
       wheelHex,
+      wheelGyro,
       wheelEyes,
       seraphicWings,
       relicOrbitRing,
+      relicSubRing,
       cielRelics,
       floorGoldRing,
+      floorOctagramGroup,
       floorOctagon,
       floorPillars,
       ophanimRingA,
@@ -2647,101 +3071,120 @@ export function buildStudentAvatarMesh(rawSkin = {}) {
     if (!omniscientDynamicState || !omniscientSkinGroup.visible) return;
     const st = omniscientDynamicState;
 
-    const eyePulse = 1 + Math.sin(t * 3.8) * 0.14;
-    st.eyePupil.scale.set(0.65 * eyePulse, 1.35 * eyePulse, 0.45);
+    const eyePulse = 1 + Math.sin(t * 3.6) * 0.14;
+    st.eyePupil.scale.set(0.58 * eyePulse, 1.4 * eyePulse, 0.45);
     st.eyeIris.rotation.z = t * 2.2;
-    st.chestEyeGroup.position.y = 1.16 + Math.sin(t * 2.6) * 0.012;
+    st.chestEyeGroup.position.y = 1.19 + Math.sin(t * 2.4) * 0.01;
     st.chestArcs.forEach((arc, idx) => {
-      const ang = (idx / 4) * Math.PI * 2 + t * 1.4;
-      arc.position.set(Math.cos(ang) * 0.145, Math.sin(ang) * 0.145, 0);
+      const ang = (idx / st.chestArcs.length) * Math.PI * 2 + t * 1.35;
+      arc.position.set(Math.cos(ang) * 0.15, Math.sin(ang) * 0.15, 0);
       arc.rotation.z = ang + Math.PI / 2;
     });
 
+    st.frontTabardGroup.rotation.x = -0.06 + Math.sin(t * 2.4) * 0.06;
+
     st.pauldrons.forEach((p) => {
-      p.grp.position.y = 1.43 + Math.sin(t * 3.0 + p.idx * 1.5) * 0.024;
-      p.crystal.rotation.y = t * 2.5;
+      p.grp.position.y = 1.42 + Math.sin(t * 2.8 + p.idx * 1.5) * 0.022;
+      p.crystal.rotation.y = t * 2.6;
+      p.crystal.position.y = 0.31 + Math.sin(t * 3.8 + p.idx * 1.2) * 0.018;
+      p.crystalRing.rotation.z = (p.idx === 0 ? 1 : -1) * t * 2.0;
+    });
+
+    st.wristRings.forEach((wr) => {
+      wr.mesh.rotation.z = (wr.idx === 0 ? 1 : -1) * t * 2.4;
+    });
+    st.ankleRings.forEach((ar) => {
+      ar.mesh.rotation.z = (ar.idx === 0 ? -1 : 1) * t * 2.1;
     });
 
     st.cloakTails.forEach((tail) => {
-      tail.grp.rotation.x = 0.14 + Math.sin(t * 3.1 + tail.idx * 0.65) * 0.12;
-      tail.grp.rotation.z = Math.sin(t * 2.0 + tail.idx * 0.8) * 0.04;
+      tail.grp.rotation.x = 0.15 + Math.sin(t * 3.0 + tail.idx * 0.55) * (0.1 + tail.dist * 0.015);
+      tail.grp.rotation.z = Math.sin(t * 2.1 + tail.idx * 0.7) * 0.04;
     });
 
     st.thirdEyeRim.rotation.z = t * 1.8;
-    const thirdScale = 0.92 + Math.sin(t * 5.2) * 0.2;
-    st.thirdEyeCore.scale.set(0.8 * thirdScale, 1.3 * thirdScale, 0.6);
+    st.thirdEyeOuter.rotation.z = -t * 1.3;
+    const thirdScale = 0.92 + Math.sin(t * 5.0) * 0.2;
+    st.thirdEyeCore.scale.set(0.75 * thirdScale, 1.35 * thirdScale, 0.6);
 
-    omniscientCrownGroup.position.y = 0.44 + Math.sin(t * 2.7) * 0.032;
-    st.crownBase.rotation.z = t * 1.1;
-    st.crownUpper.rotation.z = -t * 1.7;
-    st.zenithEye.rotation.y = t * 2.6;
-    st.zenithEye.position.y = 0.16 + Math.sin(t * 3.4) * 0.025;
+    omniscientCrownGroup.position.y = 0.45 + Math.sin(t * 2.6) * 0.03;
+    st.crownBase.rotation.z = t * 1.0;
+    st.crownUpper.rotation.z = -t * 1.65;
+    st.crownMeridian.rotation.z = t * 1.25;
+    st.zenithEye.rotation.y = t * 2.2;
+    st.zenithCage.rotation.y = -t * 3.1;
+    st.zenithCage.rotation.x = t * 1.4;
+    st.zenithEye.position.y = 0.18 + Math.sin(t * 3.2) * 0.024;
     for (const sp of st.crownSpikes) {
-      const a = sp.baseAngle + t * 1.3;
+      const a = sp.baseAngle + t * 1.15;
       sp.mesh.position.set(
-        Math.cos(a) * 0.27,
-        0.09 + Math.sin(t * 4.0 + sp.idx) * 0.022,
-        Math.sin(a) * 0.27
+        Math.cos(a) * 0.285,
+        0.09 + Math.sin(t * 3.8 + sp.idx) * 0.02,
+        Math.sin(a) * 0.285
       );
       sp.mesh.rotation.y = -a;
     }
 
-    omniscientWheelGroup.rotation.z = t * 0.55;
-    st.wheelHex.rotation.z = -t * 1.35;
-    st.wheelMid.rotation.z = -t * 0.8;
+    omniscientWheelGroup.rotation.z = t * 0.48;
+    st.wheelHex.rotation.z = -t * 1.3;
+    st.wheelMid.rotation.z = -t * 0.78;
+    st.wheelGyro.rotation.x = Math.sin(t * 1.2) * 0.45;
+    st.wheelGyro.rotation.y = 0.48 + t * 0.95;
     for (const we of st.wheelEyes) {
-      const pulse = 0.85 + Math.sin(t * 4.5 + we.idx * 0.78) * 0.24;
-      we.iris.scale.set(0.85 * pulse, 1.25 * pulse, 0.55);
+      const pulse = 0.86 + Math.sin(t * 4.4 + we.idx * 0.78) * 0.22;
+      we.iris.scale.set(0.55 * pulse, 1.3 * pulse, 0.65);
     }
 
     for (const w of st.seraphicWings) {
-      w.grp.rotation.y = w.side * (0.28 + Math.sin(t * 2.7 + w.phase) * 0.18);
-      w.grp.rotation.z = w.side * Math.sin(t * 2.0 + w.phase) * 0.05;
+      w.grp.rotation.y = w.side * (0.26 + Math.sin(t * 2.5 + w.phase) * 0.17);
+      w.grp.rotation.z = w.side * Math.sin(t * 1.9 + w.phase) * 0.055;
     }
 
-    st.relicOrbitRing.rotation.z = t * 0.9;
+    st.relicOrbitRing.rotation.z = t * 0.85;
+    st.relicSubRing.rotation.z = -t * 0.7;
     for (const rel of st.cielRelics) {
-      const a = rel.phase + t * 1.25;
+      const a = rel.phase + t * 1.2;
       rel.grp.position.set(
-        Math.cos(a) * 0.86,
-        1.24 + Math.sin(a) * 0.19 + Math.sin(t * 3.2 + rel.idx) * 0.04,
-        Math.sin(a) * 0.86
+        Math.cos(a) * 0.9,
+        1.24 + Math.sin(a) * 0.21 + Math.sin(t * 3.0 + rel.idx) * 0.04,
+        Math.sin(a) * 0.9
       );
       rel.grp.rotation.y = t * 2.2;
-      rel.grp.rotation.x = t * 1.1;
+      rel.grp.rotation.x = t * 1.05;
     }
 
-    st.floorGoldRing.rotation.z = t * 1.25;
-    const floorPulse = 1 + Math.sin(t * 3.6) * 0.06;
+    st.floorGoldRing.rotation.z = t * 1.15;
+    const floorPulse = 1 + Math.sin(t * 3.4) * 0.055;
     st.floorGoldRing.scale.set(floorPulse, floorPulse, 1);
-    st.floorOctagon.rotation.z = -t * 1.05;
+    st.floorOctagramGroup.rotation.y = -t * 0.95;
+    st.floorOctagon.rotation.z = t * 0.85;
     for (const pil of st.floorPillars) {
-      const a = pil.angle + t * 0.7;
+      const a = pil.angle + t * 0.65;
       pil.mesh.position.set(
-        Math.cos(a) * 0.88,
-        0.15 + Math.sin(t * 3.4 + pil.idx * 1.57) * 0.045,
-        Math.sin(a) * 0.88
+        Math.cos(a) * 0.9,
+        0.16 + Math.sin(t * 3.2 + pil.idx * 1.57) * 0.045,
+        Math.sin(a) * 0.9
       );
-      pil.mesh.rotation.y = t * 2.4;
+      pil.mesh.rotation.y = t * 2.3;
     }
 
-    st.ophanimRingA.rotation.x = 0.85 + Math.sin(t * 1.3) * 0.35;
-    st.ophanimRingA.rotation.y = t * 1.35;
-    st.ophanimRingB.rotation.y = 0.95 + Math.cos(t * 1.2) * 0.35;
-    st.ophanimRingB.rotation.z = -t * 1.45;
-    st.omniscientGlowMat.opacity = 0.14 + Math.sin(t * 4.0) * 0.05;
+    st.ophanimRingA.rotation.x = 0.85 + Math.sin(t * 1.25) * 0.35;
+    st.ophanimRingA.rotation.y = t * 1.3;
+    st.ophanimRingB.rotation.y = 0.95 + Math.cos(t * 1.15) * 0.35;
+    st.ophanimRingB.rotation.z = -t * 1.4;
+    st.omniscientGlowMat.opacity = 0.12 + Math.sin(t * 3.8) * 0.045;
 
     for (const m of st.omniscientMotes) {
-      const life = (m.yOffset + t * 0.78) % 2.25;
-      const norm = life / 2.25;
+      const life = (m.yOffset + t * 0.75) % 2.3;
+      const norm = life / 2.3;
       const a = m.phase + t * m.speed;
       m.mesh.position.set(
-        Math.cos(a) * m.radius * (1 - norm * 0.2),
+        Math.cos(a) * m.radius * (1 - norm * 0.22),
         0.16 + life,
-        Math.sin(a) * m.radius * (1 - norm * 0.2)
+        Math.sin(a) * m.radius * (1 - norm * 0.22)
       );
-      m.mesh.scale.setScalar(Math.max(0.35, 1.15 - norm * 0.7));
-      m.mesh.material.opacity = Math.max(0.18, (1 - norm) * 0.92);
+      m.mesh.scale.setScalar(Math.max(0.32, 1.12 - norm * 0.72));
+      m.mesh.material.opacity = Math.max(0.16, (1 - norm) * 0.92);
       m.mesh.rotation.y = t * 3.1;
       m.mesh.rotation.x = t * 2.2;
     }
@@ -3650,7 +4093,7 @@ export function renderSkinPreviewSvg(rawSkin = {}, size = 44) {
           : s.outfitColor;
   const bgFill = isOmniscient ? '#030614' : isSecret ? '#13072e' : bpSpec || hasVipBadge ? '#1b1204' : '#0b1324';
   const styleMark = isOmniscient
-    ? `<ellipse cx="32" cy="43" rx="6" ry="3.8" fill="#38bdf8" stroke="#fde047" stroke-width="1.2"/><polygon points="32,39.5 34,43 32,46.5 30,43" fill="#040610"/>`
+    ? `<path d="M23 36 L32 41 L41 36" fill="none" stroke="#fde047" stroke-width="1.3"/><ellipse cx="32" cy="44" rx="6.2" ry="3.7" fill="#38bdf8" stroke="#fde047" stroke-width="1.3"/><polygon points="32,40.3 33.8,44 32,47.7 30.2,44" fill="#050814"/><line x1="32" y1="49" x2="32" y2="55" stroke="#fde047" stroke-width="1.2"/>`
     : isSecret
       ? `<polygon points="32,37 37,43 32,49 27,43" fill="#38bdf8" stroke="#fde047" stroke-width="1"/>`
       : hasVipBadge
@@ -3664,14 +4107,16 @@ export function renderSkinPreviewSvg(rawSkin = {}, size = 44) {
               : `<rect x="26" y="39" width="12" height="7" rx="2" fill="#38bdf8"/>`;
 
   const haloSvg = isOmniscient
-    ? `<circle cx="32" cy="24" r="17" fill="none" stroke="#fde047" stroke-width="1.4" stroke-dasharray="3 2"/>
-       <ellipse cx="32" cy="8.5" rx="13" ry="3.2" fill="none" stroke="#fde047" stroke-width="1.8"/>
-       <path d="M8 31 L20 33 L20 40 Z" fill="#38bdf8" opacity="0.62"/>
-       <path d="M56 31 L44 33 L44 40 Z" fill="#38bdf8" opacity="0.62"/>
-       <path d="M7 40 L20 39 L20 47 Z" fill="#fde047" opacity="0.58"/>
-       <path d="M57 40 L44 39 L44 47 Z" fill="#fde047" opacity="0.58"/>
-       <path d="M10 49 L20 46 L20 53 Z" fill="#38bdf8" opacity="0.48"/>
-       <path d="M54 49 L44 46 L44 53 Z" fill="#38bdf8" opacity="0.48"/>`
+    ? `<circle cx="32" cy="24" r="18.5" fill="none" stroke="#fde047" stroke-width="1.4" stroke-dasharray="3.2 2"/>
+       <circle cx="32" cy="24" r="14" fill="none" stroke="#38bdf8" stroke-width="1" opacity="0.8"/>
+       <polygon points="32,5 34,9 30,9" fill="#fde047"/>
+       <ellipse cx="32" cy="8.5" rx="13.5" ry="3.1" fill="none" stroke="#fde047" stroke-width="1.8"/>
+       <path d="M5 27 L20 33 L18 39 Z" fill="#38bdf8" opacity="0.72"/>
+       <path d="M59 27 L44 33 L46 39 Z" fill="#38bdf8" opacity="0.72"/>
+       <path d="M5 38 L20 39 L19 46 Z" fill="#fde047" opacity="0.68"/>
+       <path d="M59 38 L44 39 L45 46 Z" fill="#fde047" opacity="0.68"/>
+       <path d="M9 48 L20 45 L19 52 Z" fill="#38bdf8" opacity="0.56"/>
+       <path d="M55 48 L44 45 L45 52 Z" fill="#38bdf8" opacity="0.56"/>`
     : isSecret
       ? `<ellipse cx="32" cy="9" rx="14" ry="3.5" fill="none" stroke="#fde047" stroke-width="2"/>
          <path d="M10 38 L20 33 L20 51 Z" fill="#e879f9" opacity="0.48"/>

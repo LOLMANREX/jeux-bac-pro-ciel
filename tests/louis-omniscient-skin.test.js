@@ -64,7 +64,7 @@ test('v4.49 : Skin Entité Omnisciente du BAC PRO CIEL — modèle 3D, animation
 
   const applied = applyLouisOmniscientSkin({ outfitColor: '#22d3ee' });
   assert.equal(applied.omniscientSkin, true);
-  assert.equal(applied.divineSpecialty, null);
+  assert.equal(applied.divineSpecialty, LOUIS_OMNISCIENT_SKIN_ID);
   assert.equal(applied.outfitColor, LOUIS_OMNISCIENT_SKIN.primaryColor);
 
   const viaSession = applySessionDivineSkin({ outfitColor: '#22d3ee' }, LOUIS_OMNISCIENT_SKIN_ID);
@@ -90,6 +90,16 @@ test('v4.49 : Skin Entité Omnisciente du BAC PRO CIEL — modèle 3D, animation
   assert.equal(avatar.omniscientMotesGroup.children.length, 28);
   assert.ok(avatar.omniscientMaskGroup.children.length > 0);
   assert.ok(avatar.omniscientCrownGroup.children.length > 0);
+  const leftBracer = avatar.leftArm.getObjectByName('omniscient-left-bracer');
+  const rightBracer = avatar.rightArm.getObjectByName('omniscient-right-bracer');
+  const leftGreave = avatar.leftLeg.getObjectByName('omniscient-left-greave');
+  const rightGreave = avatar.rightLeg.getObjectByName('omniscient-right-greave');
+  const baseHat = avatar.headGroup.getObjectByName('avatar-base-hat');
+  assert.ok(leftBracer && leftBracer.visible && leftBracer.children.length > 0);
+  assert.ok(rightBracer && rightBracer.visible && rightBracer.children.length > 0);
+  assert.ok(leftGreave && leftGreave.visible && leftGreave.children.length > 0);
+  assert.ok(rightGreave && rightGreave.visible && rightGreave.children.length > 0);
+  assert.ok(baseHat && baseHat.visible === false);
 
   let pointLightCount = 0;
   avatar.group.traverse((obj) => {
@@ -103,9 +113,15 @@ test('v4.49 : Skin Entité Omnisciente du BAC PRO CIEL — modèle 3D, animation
   avatar.setOmniscientSkin(false);
   assert.equal(avatar.hasOmniscientSkin(), false);
   assert.equal(avatar.omniscientSkinGroup.visible, false);
+  assert.equal(leftBracer.visible, false);
+  assert.equal(leftGreave.visible, false);
+  assert.equal(baseHat.visible, true);
   avatar.setOmniscientSkin(true);
   assert.equal(avatar.hasOmniscientSkin(), true);
   assert.equal(avatar.omniscientSkinGroup.visible, true);
+  assert.equal(leftBracer.visible, true);
+  assert.equal(leftGreave.visible, true);
+  assert.equal(baseHat.visible, false);
 
   const handMats = createHandSkinMaterials(applied);
   assert.equal(handMats.theme, 'entite_omnisciente_ciel');
@@ -191,6 +207,17 @@ test('v4.49 : Exclusivité stricte Louis (Casier, GameState, GameStore, HTTP /ap
   assert.equal(louisSave.ok, true);
   assert.equal(louisSave.account.selectedSkin, LOUIS_OMNISCIENT_SKIN_ID);
   assert.equal(louisSave.account.avatarCustomization.omniscientSkin, true);
+
+  gsLouis.setSkin({ ...gsLouis.skin, creatorAura: true });
+  assert.equal(gsLouis.skin.omniscientSkin, true);
+  assert.equal(gsLouis.selectedSkin, LOUIS_OMNISCIENT_SKIN_ID);
+  gsLouis.setProfile(louisSave.profile);
+  assert.equal(gsLouis.skin.omniscientSkin, true);
+  assert.equal(gsLouis.skin.divineSpecialty, LOUIS_OMNISCIENT_SKIN_ID);
+  assert.equal(gsLouis.selectedSkin, LOUIS_OMNISCIENT_SKIN_ID);
+  const mainMenuSrc = fs.readFileSync(path.resolve('src/ui/MainMenu.js'), 'utf8');
+  assert.ok(mainMenuSrc.includes('LOUIS_OMNISCIENT_SKIN_ID'));
+  assert.ok(mainMenuSrc.includes('updatedSkin?.omniscientSkin'));
 
   const { server, wsHub } = createGameServer({ dbPath: null });
   await new Promise((resolve) => server.listen(0, resolve));
