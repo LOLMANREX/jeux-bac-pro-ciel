@@ -1,7 +1,7 @@
 export const APP_VERSION =
   typeof __APP_VERSION__ !== 'undefined'
     ? __APP_VERSION__
-    : 'v4.51 - Refonte Éditeur de Map : Surfaces Sol/Plafond, Poignées 8-Axes, Collisions Maillage 3D & Écrans Vidéo Multi';
+    : 'v4.52 - Correctif Lecture & Synchronisation des Écrans Vidéo MP4 & YouTube';
 
 export const BUILD_TIME_ISO =
   typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : new Date().toISOString();
@@ -20,9 +20,26 @@ export function formatBuildTime(iso = BUILD_TIME_ISO) {
 
 export const CHANGELOG_RELEASES = [
   {
-    version: 'v4.51 — Refonte Éditeur de Map : Surfaces Sol/Plafond, Poignées 8-Axes, Collisions Maillage 3D & Écrans Vidéo Multi',
+    version: 'v4.52 — Correctif Lecture & Synchronisation des Écrans Vidéo MP4 & YouTube',
     date: '07/12/2026',
     tag: 'DERNIÈRE MÀJ',
+    items: [
+      {
+        badge: 'CORRECTIF VIDÉO',
+        title: 'Fin des redémarrages en boucle à 0,5 s sur les écrans vidéo MP4 et YouTube',
+        desc: 'Correction du calcul de position temporelle côté client et des snapshots serveur (ScreenHub) : la synchronisation multijoueur conserve désormais les horodatages exacts (basePosition / updatedAtMs / position / serverNow), empêchant le lecteur de ramener continuellement currentTime ou seekTo à 0.'
+      },
+      {
+        badge: 'STABILITÉ LECTURE',
+        title: 'Protection anti-boucle en fin de vidéo et anti-spam des commandes play/seek',
+        desc: 'Les vidéos MP4 et YouTube se lancent une seule fois, se synchronisent proprement en multijoueur en cas de dérive réelle et restent arrêtées à la fin sans jamais repartir automatiquement au début.'
+      }
+    ]
+  },
+  {
+    version: 'v4.51 — Refonte Éditeur de Map : Surfaces Sol/Plafond, Poignées 8-Axes, Collisions Maillage 3D & Écrans Vidéo Multi',
+    date: '07/12/2026',
+    tag: 'HISTORIQUE',
     items: [
       {
         badge: 'SOLS & PLAFONDS',

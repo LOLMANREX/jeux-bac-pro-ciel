@@ -53,10 +53,14 @@ export function parseYouTubeVideoId(input) {
 
 export function computeScreenPosition(state, nowMs = Date.now()) {
   if (!state) return 0;
-  const base = Number(state.basePosition) || 0;
-  if (!state.playing) return Math.max(0, base);
-  const since = Number(state.updatedAtMs) || nowMs;
-  return Math.max(0, base + Math.max(0, nowMs - since) / 1000);
+  const rawBase = state.basePosition !== undefined ? state.basePosition : state.position;
+  const base = Number(rawBase);
+  const safeBase = Number.isFinite(base) ? Math.max(0, base) : 0;
+  if (!state.playing) return safeBase;
+  const rawSince = state.updatedAtMs !== undefined ? state.updatedAtMs : state.serverNow;
+  const since = Number(rawSince);
+  const safeSince = Number.isFinite(since) ? since : nowMs;
+  return Math.max(0, safeBase + Math.max(0, nowMs - safeSince) / 1000);
 }
 
 export function computeSpatialVolume({ distance, volume = 1, refDistance = 2, maxDistance = 30, rolloff = 1.5 }) {

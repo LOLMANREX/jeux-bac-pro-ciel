@@ -157,6 +157,20 @@ export class VideoScreenManager {
     }
   }
 
+  _normalizeState(state) {
+    const nowEpoch = Date.now() + this.clockOffsetMs;
+    const rawBase = state.basePosition !== undefined ? state.basePosition : state.position;
+    const basePosition = Number.isFinite(Number(rawBase)) ? Math.max(0, Number(rawBase)) : 0;
+    const rawSince = state.updatedAtMs !== undefined ? state.updatedAtMs : state.serverNow;
+    const updatedAtMs = Number.isFinite(Number(rawSince)) ? Number(rawSince) : nowEpoch;
+    return {
+      ...state,
+      basePosition,
+      position: basePosition,
+      updatedAtMs
+    };
+  }
+
   applyScreenState(state) {
     if (!state?.screenId) return;
     if (Number.isFinite(Number(state.serverNow))) {
@@ -168,21 +182,23 @@ export class VideoScreenManager {
       this._teardownSlot(id);
       return;
     }
-    this.states.set(id, { ...state });
+    const normalized = this._normalizeState(state);
+    this.states.set(id, normalized);
     if (!this.screens.has(id)) return;
     const existing = this.slots.get(id);
     const sameSource =
       existing &&
-      existing.kind === state.kind &&
-      ((state.kind === 'mp4' && existing.url === state.url) ||
-        (state.kind === 'youtube' && existing.videoId === state.videoId));
+      existing.kind === normalized.kind &&
+      ((normalized.kind === 'mp4' && existing.url === normalized.url) ||
+        (normalized.kind === 'youtube' && existing.videoId === normalized.videoId));
     if (sameSource) {
-      existing.state = { ...state };
+      existing.state = normalized;
+      existing.ended = false;
       existing.lastYtSyncAt = 0;
       this._syncSlotImmediate(existing);
       return;
     }
-    this._mountSlot(id, state);
+    this._mountSlot(id, normalized);
   }
 
   getScreenState(screenId) {
@@ -290,14 +306,31 @@ export class VideoScreenManager {
         entry,
         video,
         texture: tex,
-        autoplayMuted: false
+        autoplayMuted: false,
+        playPending: false,
+        lastPlayAttemptAt: 0,
+        lastSeekAt: 0,
+        ended: false
       };
+      video.addEventListener('ended', () => {
+        if (this.slots.get(screenId) !== slot) return;
+        slot.ended = true;
+      });
       video.addEventListener('loadedmetadata', () => {
+        if (this.slots.get(screenId) !== slot) return;
         const targetPos = computeScreenPosition(slot.state, Date.now() + this.clockOffsetMs);
-        if (Number.isFinite(video.duration) && targetPos < video.duration) {
-          try {
-            video.currentTime = targetPos;
-          } catch {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          if (targetPos >= video.duration - 0.1) {
+            slot.ended = true;
+            if (!video.paused) video.pause();
+            return;
+          }
+          if (Math.abs((video.currentTime || 0) - targetPos) > 0.75) {
+            try {
+              video.currentTime = targetPos;
+              slot.lastSeekAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            } catch {
+            }
           }
         }
         this._syncSlotImmediate(slot);
@@ -354,6 +387,8 @@ export class VideoScreenManager {
         ytReady: false,
         autoplayMuted: false,
         lastYtSyncAt: 0,
+        lastSeekAt: 0,
+        ended: false,
         lastOccludedCheckAt: 0,
         lastOccluded: false
       };
@@ -389,11 +424,30 @@ export class VideoScreenManager {
                 } catch {
                 }
                 const target = computeScreenPosition(slot.state, Date.now() + this.clockOffsetMs);
+                const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                slot.lastYtSyncAt = now;
                 try {
-                  slot.ytPlayer.seekTo(target, true);
+                  const ytDur = Number(slot.ytPlayer.getDuration?.()) || 0;
+                  if (ytDur > 0 && target >= ytDur - 0.25) {
+                    slot.ended = true;
+                    slot.ytPlayer.pauseVideo();
+                    return;
+                  }
+                  if (target > 1.2 || (!slot.state.playing && target > 0.1)) {
+                    slot.ytPlayer.seekTo(target, true);
+                    slot.lastSeekAt = now;
+                  }
                   if (slot.state.playing) slot.ytPlayer.playVideo();
                   else slot.ytPlayer.pauseVideo();
                 } catch {
+                }
+              },
+              onStateChange: (ev) => {
+                if (this.slots.get(screenId) !== slot) return;
+                if (ev?.data === 0) {
+                  slot.ended = true;
+                } else if (ev?.data === 1) {
+                  slot.ended = false;
                 }
               }
             }
@@ -404,26 +458,56 @@ export class VideoScreenManager {
     }
   }
 
+  _requestMp4Play(slot) {
+    const v = slot?.video;
+    if (!v || slot.playPending || slot.ended) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - (slot.lastPlayAttemptAt || 0) < 350) return;
+    slot.lastPlayAttemptAt = now;
+    const p = v.play?.();
+    if (p && typeof p.then === 'function') {
+      slot.playPending = true;
+      p.then(() => {
+        slot.playPending = false;
+      }).catch(() => {
+        slot.playPending = false;
+        if (this.slots.get(slot.screenId) !== slot) return;
+        slot.autoplayMuted = true;
+        v.muted = true;
+        const retry = v.play?.();
+        if (retry && typeof retry.catch === 'function') {
+          retry.catch(() => {});
+        }
+      });
+    }
+  }
+
   _syncSlotImmediate(slot) {
     if (!slot) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const targetPos = computeScreenPosition(slot.state, Date.now() + this.clockOffsetMs);
     if (slot.kind === 'mp4' && slot.video) {
       const v = slot.video;
-      if (v.readyState >= 1 && Math.abs((v.currentTime || 0) - targetPos) > 0.65) {
-        if (!Number.isFinite(v.duration) || targetPos < v.duration) {
+      const hasDur = Number.isFinite(v.duration) && v.duration > 0;
+      if (hasDur && targetPos >= v.duration - 0.1) {
+        slot.ended = true;
+        if (!v.paused) v.pause();
+        return;
+      }
+      slot.ended = false;
+      const threshold = slot.state.playing ? 0.75 : 0.35;
+      if (v.readyState >= 1 && !v.seeking && Math.abs((v.currentTime || 0) - targetPos) > threshold) {
+        if (!hasDur || targetPos < v.duration) {
           try {
             v.currentTime = targetPos;
+            slot.lastSeekAt = now;
           } catch {
           }
         }
       }
       if (slot.state.playing) {
         if (v.paused) {
-          v.play?.().catch?.(() => {
-            slot.autoplayMuted = true;
-            v.muted = true;
-            v.play?.().catch?.(() => {});
-          });
+          this._requestMp4Play(slot);
         }
       } else if (!v.paused) {
         v.pause();
@@ -432,9 +516,26 @@ export class VideoScreenManager {
     }
     if (slot.kind === 'youtube' && slot.ytPlayer && slot.ytReady) {
       try {
-        slot.ytPlayer.seekTo(targetPos, true);
-        if (slot.state.playing) slot.ytPlayer.playVideo();
-        else slot.ytPlayer.pauseVideo();
+        const ytDur = Number(slot.ytPlayer.getDuration?.()) || 0;
+        const ytState = slot.ytPlayer.getPlayerState?.();
+        if (ytDur > 0 && targetPos >= ytDur - 0.25) {
+          slot.ended = true;
+          if (ytState === 1 || ytState === 3) slot.ytPlayer.pauseVideo();
+          return;
+        }
+        slot.ended = false;
+        const ytTime = Number(slot.ytPlayer.getCurrentTime?.()) || 0;
+        const threshold = slot.state.playing ? 1.5 : 0.35;
+        if (Math.abs(ytTime - targetPos) > threshold) {
+          slot.ytPlayer.seekTo(targetPos, true);
+          slot.lastSeekAt = now;
+        }
+        slot.lastYtSyncAt = now;
+        if (slot.state.playing) {
+          if (ytState !== 1 && ytState !== 3) slot.ytPlayer.playVideo();
+        } else if (ytState === 1 || ytState === 3) {
+          slot.ytPlayer.pauseVideo();
+        }
       } catch {
       }
     }
@@ -481,19 +582,29 @@ export class VideoScreenManager {
         const v = slot.video;
         v.muted = slot.autoplayMuted || effVol <= 0.002;
         v.volume = slot.autoplayMuted ? 0 : Math.max(0, Math.min(1, effVol));
+        const hasDur = Number.isFinite(v.duration) && v.duration > 0;
+        const reachedEnd = Boolean(v.ended || slot.ended || (hasDur && targetPos >= v.duration - 0.1));
         if (st.playing) {
-          if (v.paused && v.readyState >= 2) {
-            v.play?.().catch?.(() => {
-              slot.autoplayMuted = true;
-              v.muted = true;
-            });
-          }
-          if (v.readyState >= 1 && Number.isFinite(v.duration) && v.duration > 0) {
-            const clampedTarget = Math.min(targetPos, Math.max(0, v.duration - 0.1));
-            if (Math.abs((v.currentTime || 0) - clampedTarget) > 0.75 && targetPos < v.duration) {
-              try {
-                v.currentTime = clampedTarget;
-              } catch {
+          if (reachedEnd) {
+            slot.ended = true;
+            if (!v.paused) v.pause();
+          } else {
+            if (v.paused && v.readyState >= 2) {
+              this._requestMp4Play(slot);
+            }
+            if (
+              v.readyState >= 1 &&
+              hasDur &&
+              !v.seeking &&
+              nowLocal - (slot.lastSeekAt || 0) >= 1200
+            ) {
+              const clampedTarget = Math.min(targetPos, Math.max(0, v.duration - 0.1));
+              if (Math.abs((v.currentTime || 0) - clampedTarget) > 0.75) {
+                try {
+                  v.currentTime = clampedTarget;
+                  slot.lastSeekAt = nowLocal;
+                } catch {
+                }
               }
             }
           }
@@ -577,13 +688,22 @@ export class VideoScreenManager {
               slot.ytPlayer.setVolume(Math.round(Math.max(0, Math.min(1, effVol)) * 100));
             }
             const ytState = slot.ytPlayer.getPlayerState?.();
+            const ytDur = Number(slot.ytPlayer.getDuration?.()) || 0;
+            const reachedEnd = Boolean(ytState === 0 || slot.ended || (ytDur > 0 && targetPos >= ytDur - 0.25));
             if (st.playing) {
-              if (ytState !== 1 && ytState !== 3) {
-                slot.ytPlayer.playVideo();
-              }
-              const ytTime = Number(slot.ytPlayer.getCurrentTime?.()) || 0;
-              if (Math.abs(ytTime - targetPos) > 1.2) {
-                slot.ytPlayer.seekTo(targetPos, true);
+              if (reachedEnd) {
+                slot.ended = true;
+              } else {
+                if (ytState !== 1 && ytState !== 3) {
+                  slot.ytPlayer.playVideo();
+                }
+                if (ytState === 1 && nowLocal - (slot.lastSeekAt || 0) >= 2000) {
+                  const ytTime = Number(slot.ytPlayer.getCurrentTime?.()) || 0;
+                  if (Math.abs(ytTime - targetPos) > 1.5) {
+                    slot.ytPlayer.seekTo(targetPos, true);
+                    slot.lastSeekAt = nowLocal;
+                  }
+                }
               }
             } else if (ytState === 1 || ytState === 3) {
               slot.ytPlayer.pauseVideo();

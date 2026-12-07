@@ -7,7 +7,7 @@ const __dirname = path.dirname(__filename);
 
 export default defineConfig({
   define: {
-    __APP_VERSION__: JSON.stringify('v4.51 - Refonte Éditeur de Map : Surfaces Sol/Plafond, Poignées 8-Axes, Collisions Maillage 3D & Écrans Vidéo Multi'),
+    __APP_VERSION__: JSON.stringify('v4.52 - Correctif Lecture & Synchronisation des Écrans Vidéo MP4 & YouTube'),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString())
   },
   server: {

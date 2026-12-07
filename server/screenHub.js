@@ -57,6 +57,7 @@ export class ScreenHub {
   snapshot(room, screenId, nowMs = Date.now()) {
     const st = this.rooms.get(room)?.get(screenId);
     if (!st) return null;
+    const position = computeScreenPosition(st, nowMs);
     return {
       screenId: st.screenId,
       kind: st.kind,
@@ -64,7 +65,9 @@ export class ScreenHub {
       videoId: st.videoId,
       title: st.title,
       playing: st.playing,
-      position: computeScreenPosition(st, nowMs),
+      position,
+      basePosition: position,
+      updatedAtMs: nowMs,
       serverNow: nowMs,
       rev: st.rev,
       by: st.by
@@ -137,6 +140,8 @@ export class ScreenHub {
           title: '',
           playing: false,
           position: 0,
+          basePosition: 0,
+          updatedAtMs: nowMs,
           serverNow: nowMs,
           rev: st.rev + 1,
           by: cleanTitle(by).slice(0, 32)
