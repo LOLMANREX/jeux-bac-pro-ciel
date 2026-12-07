@@ -27,6 +27,8 @@ import {
   normalizeMapData
 } from './world/mapSchema.js';
 import { buildLabWorld } from './world/LabBuilder.js';
+import { VideoScreenManager } from './world/VideoScreenManager.js';
+import { VideoScreenModal } from './ui/VideoScreenModal.js';
 import { createHorrorTeacher } from './world/NpcTeacher.js';
 import { computeSurvivalIntroShot, createSurvivalPocketRooms } from './world/SurvivalArena3D.js';
 import {
@@ -172,6 +174,10 @@ const lab = buildLabWorld(sceneMgr.scene, currentMapData, {
   lowRes: lowResWorld,
   skipCombatFallback: initialJpoActive
 });
+const videoScreenManager = new VideoScreenManager(
+  typeof document !== 'undefined' ? document.getElementById('video-screens-css3d') : null
+);
+videoScreenManager.attachScreens(lab.videoScreens);
 const survivalArena = createSurvivalPocketRooms(sceneMgr.scene, currentMapData);
 const combatArena = createCombatPocketRooms(sceneMgr.scene, { lowRes: lowResWorld });
 const combatVfx = createCombatVfxPool(sceneMgr.scene);
@@ -344,6 +350,7 @@ let battlePassModal = null;
 let shopModal = null;
 let lockerModal = null;
 let tabletOS = null;
+let videoScreenModal = null;
 let activeCampusWaypoint = null;
 let lastTabletMapSyncAt = 0;
 let vrShopCategory = 'skins';
@@ -491,6 +498,7 @@ function resetJpoVisit(reason = 'manual') {
   tabletOS?.close?.({ restoreControls: false });
   shopModal?.close?.();
   lockerModal?.close?.();
+  videoScreenModal?.close?.();
   battlePassModal?.close?.();
   changelogModal?.close?.();
   faqModal?.close?.();
@@ -1104,6 +1112,21 @@ try {
   });
 } catch (err) {
   console.warn('Modale FAQ:', err);
+}
+
+try {
+  videoScreenModal = new VideoScreenModal({
+    network,
+    screenManager: videoScreenManager,
+    onOpen: () => {
+      if (joined) setModalActive(true, false, true);
+    },
+    onClose: () => {
+      if (joined) setModalActive(false, false, false);
+    }
+  });
+} catch (err) {
+  console.warn('Modale Écran Vidéo:', err);
 }
 
 try {
@@ -3852,6 +3875,7 @@ function applyMapData(rawMap, liveUpdate = false) {
   lab.rebuildWorld(currentMapData, {
     skipCombatFallback: Boolean(currentMapData?.jpoIsolated || isJpoDemoActive())
   });
+  videoScreenManager.attachScreens(lab.videoScreens);
   survivalArena?.setMapData?.(currentMapData);
   if (survivalState.introMapContext) {
     survivalState.introMapContext = {
@@ -4469,6 +4493,15 @@ async function openCielOsPc(target) {
   }
   pcStation.desktop.redraw();
   return true;
+}
+
+function openVideoScreen(target) {
+  if (!target || !videoScreenModal) return;
+  if (typeof document !== 'undefined' && document.pointerLockElement) {
+    document.exitPointerLock?.();
+  }
+  player.clearKeys?.();
+  videoScreenModal.open(target);
 }
 
 const _ndcCenter = new THREE.Vector2(0, 0);
@@ -5294,6 +5327,21 @@ network.on('map_updated', ({ map }) => {
   hud?.toast?.('🗺️ Carte mise à jour en direct par l’administrateur !', 'success');
 });
 
+network.on('screen_states', ({ screens }) => {
+  videoScreenManager.applyScreenStates(screens || []);
+  videoScreenModal?.refresh?.();
+});
+
+network.on('screen_state', ({ screen }) => {
+  if (!screen) return;
+  videoScreenManager.applyScreenState(screen);
+  videoScreenModal?.refreshIfOpen?.(screen);
+});
+
+network.on('screen_error', ({ error }) => {
+  if (error) hud?.toast?.(error, 'error');
+});
+
 network.on('account_deleted', ({ message }) => {
   network.logoutAccount();
   gameState.clearAccount();
@@ -6000,6 +6048,7 @@ function interactWith(target) {
   else if (target.type === 'survival_detention_terminal') openDetentionTerminal();
   else if (target.type === 'survival_detention_exit') exitDetentionAndReturnToHall();
   else if (target.type === 'ciel_os_pc') openCielOsPc(target);
+  else if (target.type === 'video_screen') openVideoScreen(target);
   else openTp(target.tpId || target.id, target);
 }
 
@@ -6088,6 +6137,7 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Escape' && !subModalActive) {
     if (
+      videoScreenModal?.close?.() ||
       tabletOS?.close?.() ||
       battlePassModal?.closeTrollModal?.() ||
       battlePassModal?.close?.() ||
@@ -6107,6 +6157,16 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       return;
     }
+  }
+
+  if (e.code === 'Escape' && subModalActive && videoScreenModal?.isOpen?.()) {
+    e.preventDefault();
+    videoScreenModal.close();
+    return;
+  }
+
+  if (joined) {
+    videoScreenManager.unlockAudio();
   }
 
   if (e.code === 'Tab' && joined && !subModalActive && !isTyping && !isDetentionSeatedActive()) {
@@ -6855,6 +6915,18 @@ sceneMgr.addUpdater((dt, elapsed) => {
     lab.updateCulling?.(sceneMgr.camera, _cullPlayerPosScratch, _cullOptsScratch);
     lab.update(elapsed, player.position, gameState.profile.diplomaEarned, sceneMgr.camera);
   }
+  videoScreenManager.update(sceneMgr.camera, player.position, {
+    active:
+      joined &&
+      activeWorldMode === 'hall' &&
+      !survivalState.inWaitingRoom &&
+      !combatState.inWaitingRoom &&
+      !combatState.inActiveMatch &&
+      !survivalState.detained,
+    isVr: vrOn,
+    modalOpen: Boolean(subModalActive || modalOpen || !joined),
+    getOccluders: (origin, dir, dist) => lab.getNearbyOccluders?.(origin, dir, dist, curFloor) || []
+  });
 
   updateVoiceIndicatorSprite(localVoiceIndicator, dt, voiceChat.isSpeaking);
   voiceChat.update(player.position, player.yaw, remotePlayers.peers);
@@ -7281,6 +7353,7 @@ if (typeof window !== 'undefined') {
   const handleViewportProfileChange = () => {
     sceneMgr.setDeviceProfile(detectDeviceProfile());
     hud?.syncViewportClasses?.();
+    videoScreenManager.resize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', handleViewportProfileChange, { passive: true });
   window.addEventListener('orientationchange', handleViewportProfileChange, { passive: true });

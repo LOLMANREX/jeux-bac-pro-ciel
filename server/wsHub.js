@@ -12,6 +12,7 @@ import { CombatMatchController } from '../src/world/CombatEngine.js';
 import { SurvivalMatchController } from '../src/world/SurvivalEngine.js';
 import { METAL_PIPE, validateMetalPipeHit } from '../src/core/metalPipe.js';
 import { sanitizeName, sanitizeSkin, ALL_TP_IDS, TP_IDS, TP_LABELS } from './store.js';
+import { ScreenHub } from './screenHub.js';
 
 const DEFAULT_ROOMS = ['plateau-u300', 'salle-reseau'];
 export const PRIVATE_DEBUG_PREFIX = 'priv-debug';
@@ -119,6 +120,7 @@ export function attachWsHub(
   });
   const clients = new Map();
   const roomChats = new Map();
+  const screenHub = new ScreenHub();
   const roomCelebrations = new Map();
   const roomSurvivals = new Map();
   const roomCombats = new Map();
@@ -419,7 +421,8 @@ export function attachWsHub(
         onlineCount: peers.length + 1,
         chatHistory: roomChats.get(nextRoom) || [],
         survivalState: getSurvivalController(nextRoom).getPublicSnapshot(),
-        combatState: getCombatController(nextRoom).getPublicSnapshot()
+        combatState: getCombatController(nextRoom).getPublicSnapshot(),
+        screens: screenHub.snapshotAll(nextRoom)
       })
     );
 
@@ -1532,7 +1535,8 @@ export function attachWsHub(
               onlineCount: peers.length + 1,
               leaderboard: getEnrichedLeaderboard(50),
               survivalState: getSurvivalController(room).getPublicSnapshot(),
-              combatState: getCombatController(room).getPublicSnapshot()
+              combatState: getCombatController(room).getPublicSnapshot(),
+              screens: screenHub.snapshotAll(room)
             })
           );
 
@@ -2661,6 +2665,27 @@ export function attachWsHub(
           break;
         }
 
+        case 'screen_set_source':
+        case 'screen_control':
+        case 'screen_sync_request': {
+          if (!state.name || !state.room) break;
+          if (msg.type === 'screen_sync_request') {
+            ws.send(JSON.stringify({ type: 'screen_states', screens: screenHub.snapshotAll(state.room) }));
+            break;
+          }
+          if (!screenHub.allow(state.id)) break;
+          const res =
+            msg.type === 'screen_set_source'
+              ? screenHub.setSource(state.room, msg, state.name)
+              : screenHub.control(state.room, msg, state.name);
+          if (!res.ok) {
+            ws.send(JSON.stringify({ type: 'screen_error', screenId: String(msg.screenId || '').slice(0, 48), error: res.error }));
+            break;
+          }
+          broadcastToRoom(state.room, { type: 'screen_state', screen: res.screen });
+          break;
+        }
+
         case 'voice_state': {
           if (!state.name || !state.room) break;
           const micEnabled = Boolean(msg.micEnabled);
@@ -2721,6 +2746,7 @@ export function attachWsHub(
 
     ws.on('close', () => {
       const leaving = clients.get(ws);
+      if (leaving) screenHub.forgetClient(leaving.id);
       clients.delete(ws);
       if (leaving && leaving.name) {
         const leaveCtrl = roomSurvivals.get(leaving.room);

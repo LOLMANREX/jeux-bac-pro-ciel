@@ -32,6 +32,7 @@
   <body>
     <div id="app">
       <canvas id="game-canvas" aria-label="Atelier 3D BAC PRO CIEL"></canvas>
+      <div id="video-screens-css3d" class="video-screens-css3d" aria-hidden="true"></div>
 
       <div id="start-screen" class="overlay-screen aaa-menu-overlay">
         <div class="aaa-bg-grid" aria-hidden="true"></div>
@@ -1690,6 +1691,72 @@
           </div>
 
           <div id="shop-equipped-summary" class="shop-equipped-summary"></div>
+        </div>
+      </div>
+
+      <div id="video-screen-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="vsm-title">
+        <div class="dialogue-card vsm-card">
+          <div class="vsm-head">
+            <div>
+              <div class="prof-tag">ÉCRAN VIDÉO INTERACTIF MULTIJOUEUR</div>
+              <h2 id="vsm-title">📺 Écran vidéo</h2>
+              <div id="vsm-audio-info" class="vsm-audio-info"></div>
+            </div>
+            <button type="button" id="vsm-close" class="icon-close" title="Fermer (Échap)">✕</button>
+          </div>
+
+          <div id="vsm-now-playing" class="vsm-now-playing">
+            <div class="vsm-status-row">
+              <span id="vsm-state-badge" class="vsm-badge idle">En attente</span>
+              <span id="vsm-author" class="vsm-author"></span>
+              <span id="vsm-time-label" class="vsm-time">00:00</span>
+            </div>
+            <div id="vsm-video-title" class="vsm-video-title">Aucune vidéo en cours de lecture</div>
+            <div id="vsm-controls-row" class="vsm-controls-row hidden">
+              <button type="button" id="vsm-btn-toggle" class="btn-primary">⏸ Pause</button>
+              <button type="button" id="vsm-btn-back" class="btn-secondary">⏪ -10s</button>
+              <button type="button" id="vsm-btn-fwd" class="btn-secondary">⏩ +10s</button>
+              <button type="button" id="vsm-btn-stop" class="btn-danger-outline">⏹ Arrêter</button>
+              <button type="button" id="vsm-btn-unlock-audio" class="btn-secondary hidden">🔊 Activer le son</button>
+            </div>
+            <div id="vsm-seek-wrap" class="vsm-seek-wrap hidden">
+              <input type="range" id="vsm-seek" min="0" max="600" step="1" value="0" aria-label="Position de lecture" />
+            </div>
+          </div>
+
+          <div class="vsm-tabs">
+            <button type="button" id="vsm-tab-yt" class="vsm-tab active">▶️ Lien YouTube</button>
+            <button type="button" id="vsm-tab-mp4" class="vsm-tab">🎬 Importer un MP4</button>
+          </div>
+
+          <div id="vsm-pane-yt" class="vsm-pane">
+            <label class="vsm-field">
+              <span>Lien ou identifiant YouTube</span>
+              <input type="text" id="vsm-yt-url" placeholder="https://www.youtube.com/watch?v=... ou https://youtu.be/..." maxlength="280" />
+            </label>
+            <label class="vsm-field">
+              <span>Titre affiché (optionnel)</span>
+              <input type="text" id="vsm-yt-title" placeholder="Ex : Cours Fibre Optique / Présentation CIEL" maxlength="80" />
+            </label>
+            <button type="button" id="vsm-yt-send" class="btn-primary btn-full">📺 Diffuser pour toute la classe</button>
+          </div>
+
+          <div id="vsm-pane-mp4" class="vsm-pane hidden">
+            <label class="vsm-field">
+              <span>Fichier vidéo (.mp4, max 96 Mo)</span>
+              <input type="file" id="vsm-mp4-file" accept="video/mp4,.mp4" />
+            </label>
+            <label class="vsm-field">
+              <span>Titre affiché (optionnel)</span>
+              <input type="text" id="vsm-mp4-title" placeholder="Nom de la vidéo..." maxlength="80" />
+            </label>
+            <div id="vsm-upload-progress" class="vsm-progress hidden">
+              <div id="vsm-upload-fill" class="vsm-progress-fill"></div>
+            </div>
+            <button type="button" id="vsm-mp4-send" class="btn-primary btn-full">📤 Envoyer &amp; diffuser le MP4</button>
+          </div>
+
+          <div id="vsm-feedback" class="vsm-feedback hidden"></div>
         </div>
       </div>
 

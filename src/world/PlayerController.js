@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { animateAvatarLimbs } from './AvatarBuilder.js';
 import { evaluateSurfaceAt, getCeilingHeightAt, getFloorFromY } from './mapSchema.js';
+import { meshGridBlocks } from './meshGridQuery.js';
 import { PLATEAU_SPAWN, WORLD_BOUNDS } from './plateauLayout.js';
 
 export class PlayerController {
@@ -656,6 +657,12 @@ export class PlayerController {
       return true;
     }
     const fy = Number.isFinite(Number(feetY)) ? Number(feetY) : this.getFeetY();
+    const meshGrids = this.walkableSurfaces?.modelGrids;
+    if (meshGrids && meshGrids.length > 0) {
+      for (let g = 0; g < meshGrids.length; g++) {
+        if (meshGridBlocks(meshGrids[g], nx, nz, this.radius, fy)) return true;
+      }
+    }
     let candidates;
     if (this.spatialHash) {
       const fl = this.walkableSurfaces ? getFloorFromY(this.walkableSurfaces, fy) : this.currentFloor;

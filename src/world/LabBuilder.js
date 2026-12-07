@@ -5,9 +5,11 @@ import { CielOsDesktop } from '../minigames/CielOsDesktop.js';
 import { createNpcTeacher } from './NpcTeacher.js';
 import { createRealisticMaterialPack } from './RealisticMaterials.js';
 import { attachImportedModel } from './ModelImporter.js';
+import { buildMeshCollisionGrid } from './MeshCollision.js';
 import { SpatialCullingEngine, SpatialHash } from './SpatialCulling.js';
 import { computeRackExitPosition, computeRackInteriorPosition } from './SurvivalEngine.js';
 import {
+  SCREEN_DEFAULTS,
   SLAB_THICKNESS,
   buildWalkableSurfaceData,
   clampFloor,
@@ -822,6 +824,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
   const pcStations = [];
   const pcInteractiveSurfaces = [];
   const shopKiosks = [];
+  const videoScreens = [];
   const ceilingPanelMeshes = [];
   const animatedRefs = {
     rings: [],
@@ -918,6 +921,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
   }
   const initialMapInput = initialMapData || createDefaultMap();
   const defaultSkipCombatOpt = options.skipCombatFallback;
+  const defaultSkipMeshCollision = Boolean(options.skipMeshCollision);
   let currentMapData = normalizeMapData(initialMapInput);
   let walkableSurfaces = buildWalkableSurfaceData(currentMapData);
   function resolveSkipCombatFallback(mapInput, rebuildOpts = {}) {
@@ -1423,9 +1427,84 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
 
     const isSparseCampus = Math.max(b.width, b.depth) > 260;
 
+    const surfaceMatCache = new Map();
+    const resolveSurfaceMaterial = (sf) => {
+      const key = `${sf.kind}:${sf.material}:${sf.color}:${sf.lighting || ''}:${sf.lightColor || ''}:${sf.lightIntensity || ''}`;
+      const hit = surfaceMatCache.get(key);
+      if (hit) return hit;
+      const isCeil = sf.kind === 'ceiling';
+      let mat;
+      const doubleSided = (base) => {
+        const m = base.clone();
+        m.userData = {};
+        m.side = THREE.DoubleSide;
+        return m;
+      };
+      if (sf.material === 'plain') {
+        mat = new THREE.MeshStandardMaterial({ color: sf.color, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide });
+      } else if (sf.material === 'wood') {
+        mat = new THREE.MeshStandardMaterial({ color: sf.color, roughness: 0.62, metalness: 0.02, side: THREE.DoubleSide });
+      } else if (sf.material === 'glass') {
+        mat = new THREE.MeshStandardMaterial({
+          color: sf.color,
+          roughness: 0.08,
+          metalness: 0.1,
+          transparent: true,
+          opacity: 0.32,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+      } else {
+        const base =
+          sf.material === 'tile'
+            ? isCeil
+              ? mats.ceilingMat
+              : mats.floorMat
+            : sf.material === 'concrete'
+              ? mats.courtyardMat || mats.concreteMat
+              : sf.material === 'grass'
+                ? mats.grassMat
+                : sf.material === 'asphalt'
+                  ? mats.asphaltMat
+                  : sf.material === 'path'
+                    ? mats.pathMat
+                    : sf.material === 'sport'
+                      ? mats.sportMat
+                      : mats.brushedMetalMat;
+        mat = doubleSided(base || mats.concreteMat);
+      }
+      if (isCeil && sf.lighting === 'full') {
+        mat = mat.clone();
+        mat.userData = {};
+        mat.emissive = new THREE.Color(sf.lightColor || '#fff7e0');
+        mat.emissiveIntensity = Math.max(0.1, Number(sf.lightIntensity) || 1);
+      }
+      surfaceMatCache.set(key, mat);
+      return mat;
+    };
+
+    const ceilingCutsFor = (fl) => walkableSurfaces.ceilingCutsByFloor?.get(fl) || [];
+    const floorUsesCustomCeiling = (fl) =>
+      walkableSurfaces.openCeilingFloors ? walkableSurfaces.openCeilingFloors.has(fl) : false;
+    const ceilingFreeRects = (rect, fl) => {
+      const cuts = ceilingCutsFor(fl);
+      if (cuts.length === 0) return [rect];
+      return computeSlabRectangles(rect, cuts, [rect]);
+    };
+    const insideCeilingCut = (px, pz, fl) => {
+      const cuts = ceilingCutsFor(fl);
+      for (let i = 0; i < cuts.length; i++) {
+        const c = cuts[i];
+        if (px >= c.minX && px <= c.maxX && pz >= c.minZ && pz <= c.maxZ) return true;
+      }
+      return false;
+    };
+
     if (isSparseCampus) {
       const campusSpanX = Math.max(b.width, 400);
       const campusSpanZ = Math.max(b.depth, 400);
+      const groundCx = (b.minX + b.maxX) * 0.5;
+      const groundCz = (b.minZ + b.maxZ) * 0.5;
       if (mats.campusGroundMat?.map) {
         const repX = Math.max(24, Math.round(campusSpanX / 10));
         const repZ = Math.max(24, Math.round(campusSpanZ / 10));
@@ -1433,15 +1512,32 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
         mats.campusGroundMat.roughnessMap?.repeat?.set(repX, repZ);
         mats.campusGroundMat.bumpMap?.repeat?.set(repX, repZ);
       }
-      const baseGround = new THREE.Mesh(
-        new THREE.PlaneGeometry(campusSpanX, campusSpanZ),
-        mats.campusGroundMat
-      );
-      baseGround.name = 'campus-base-ground';
-      baseGround.rotation.x = -Math.PI / 2;
-      baseGround.position.set((b.minX + b.maxX) * 0.5, -0.015, (b.minZ + b.maxZ) * 0.5);
-      baseGround.receiveShadow = true;
-      worldGroup.add(baseGround);
+      const fl0Openings = openingsByFloor.get(0) || [];
+      const groundBounds = {
+        minX: groundCx - campusSpanX * 0.5,
+        maxX: groundCx + campusSpanX * 0.5,
+        minZ: groundCz - campusSpanZ * 0.5,
+        maxZ: groundCz + campusSpanZ * 0.5
+      };
+      const groundRects =
+        fl0Openings.length > 0
+          ? computeSlabRectangles(groundBounds, fl0Openings, [groundBounds])
+          : [groundBounds];
+      for (let gi = 0; gi < groundRects.length; gi++) {
+        const gr = groundRects[gi];
+        const gw = gr.maxX - gr.minX;
+        const gd = gr.maxZ - gr.minZ;
+        if (gw <= 0.05 || gd <= 0.05) continue;
+        const baseGround = new THREE.Mesh(
+          new THREE.PlaneGeometry(gw, gd),
+          mats.campusGroundMat
+        );
+        baseGround.name = gi === 0 ? 'campus-base-ground' : `campus-base-ground-${gi}`;
+        baseGround.rotation.x = -Math.PI / 2;
+        baseGround.position.set((gr.minX + gr.maxX) * 0.5, -0.015, (gr.minZ + gr.maxZ) * 0.5);
+        baseGround.receiveShadow = true;
+        worldGroup.add(baseGround);
+      }
 
       const horizonMat = new THREE.MeshBasicMaterial({ color: '#9ab697' });
       const horizonSkirt = new THREE.Mesh(
@@ -1521,6 +1617,10 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
       for (const op of effectiveOpenings) {
         markSparseRect(op.floor, op.minX, op.maxX, op.minZ, op.maxZ);
       }
+      for (const sf of mapData.surfaces || []) {
+        if (sf.mode !== 'add') continue;
+        markSparseRect(clampFloor(sf.floor ?? 0), sf.minX, sf.maxX, sf.minZ, sf.maxZ);
+      }
     }
 
     for (const flInfo of slabFloors) {
@@ -1536,7 +1636,50 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
           const ledBuckets = new Map();
           const aboveOpenings = openingsByFloor.get(fl + 1) || null;
           const ceilY = fl === maxPresentFloor ? baseY + H : baseY + floorH - SLAB_THICKNESS;
-          const wantCeiling = flMeta?.hasCeiling !== false && (fl !== 0 || maxPresentFloor > 0);
+          const wantCeiling =
+            flMeta?.hasCeiling !== false && (fl !== 0 || maxPresentFloor > 0) && !floorUsesCustomCeiling(fl);
+          const surfaceTileCuts = [];
+          for (const st of flInfo.surfaceTiles || []) {
+            for (const tr of st.rects) surfaceTileCuts.push(tr);
+          }
+          if (flMeta?.hasFullSlab === false) {
+            const floorLayers = [{ rects: flInfo.baseRects || flInfo.rects, mat: mats.floorMat }];
+            for (const st of flInfo.surfaceTiles || []) {
+              floorLayers.push({ rects: st.rects, mat: resolveSurfaceMaterial(st.surface) });
+            }
+            for (const layer of floorLayers) {
+              for (const rect of layer.rects) {
+                for (const tile of sliceRectByChunks(rect, 16)) {
+                  const midX = (tile.minX + tile.maxX) * 0.5;
+                  const midZ = (tile.minZ + tile.maxZ) * 0.5;
+                  const floorTile = createChunkedHorizontalTile(
+                    tile.minX,
+                    tile.maxX,
+                    tile.minZ,
+                    tile.maxZ,
+                    b,
+                    layer.mat,
+                    baseY,
+                    false
+                  );
+                  spatialCulling.addNode(floorTile, midX, midZ, fl, 'structure');
+                  if (hasFloorBelow) {
+                    const soffitTile = createChunkedHorizontalTile(
+                      tile.minX,
+                      tile.maxX,
+                      tile.minZ,
+                      tile.maxZ,
+                      b,
+                      mats.ceilingMat,
+                      baseY - SLAB_THICKNESS,
+                      true
+                    );
+                    spatialCulling.addNode(soffitTile, midX, midZ, fl - 1, 'structure');
+                  }
+                }
+              }
+            }
+          }
           for (const key of occSet) {
             const sep = key.indexOf(':');
             const cx = Number(key.slice(0, sep));
@@ -1548,50 +1691,81 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
               maxZ: Math.min(b.maxZ, (cz + 1) * 16)
             };
             if (chunkRect.maxX <= chunkRect.minX + 0.05 || chunkRect.maxZ <= chunkRect.minZ + 0.05) continue;
-            const subRects = computeSlabRectangles(chunkRect, flOpenings, [chunkRect]);
-            for (const sr of subRects) {
-              const midX = (sr.minX + sr.maxX) * 0.5;
-              const midZ = (sr.minZ + sr.maxZ) * 0.5;
-              const floorTile = createChunkedHorizontalTile(
-                sr.minX,
-                sr.maxX,
-                sr.minZ,
-                sr.maxZ,
-                b,
-                mats.floorMat,
-                baseY,
-                false
-              );
-              spatialCulling.addNode(floorTile, midX, midZ, fl, 'structure');
-              if (hasFloorBelow && sparseOccupiedByFloor.get(fl - 1)?.has(key)) {
-                const soffitTile = createChunkedHorizontalTile(
+            if (flMeta?.hasFullSlab !== false) {
+              const subRects = computeSlabRectangles(chunkRect, [...flOpenings, ...surfaceTileCuts], [chunkRect]);
+              for (const sr of subRects) {
+                const midX = (sr.minX + sr.maxX) * 0.5;
+                const midZ = (sr.minZ + sr.maxZ) * 0.5;
+                const floorTile = createChunkedHorizontalTile(
                   sr.minX,
                   sr.maxX,
                   sr.minZ,
                   sr.maxZ,
                   b,
-                  mats.ceilingMat,
-                  baseY - SLAB_THICKNESS,
-                  true
+                  mats.floorMat,
+                  baseY,
+                  false
                 );
-                spatialCulling.addNode(soffitTile, midX, midZ, fl - 1, 'structure');
+                spatialCulling.addNode(floorTile, midX, midZ, fl, 'structure');
+                if (hasFloorBelow && sparseOccupiedByFloor.get(fl - 1)?.has(key)) {
+                  const soffitTile = createChunkedHorizontalTile(
+                    sr.minX,
+                    sr.maxX,
+                    sr.minZ,
+                    sr.maxZ,
+                    b,
+                    mats.ceilingMat,
+                    baseY - SLAB_THICKNESS,
+                    true
+                  );
+                  spatialCulling.addNode(soffitTile, midX, midZ, fl - 1, 'structure');
+                }
+              }
+              for (const st of flInfo.surfaceTiles || []) {
+                const stMat = resolveSurfaceMaterial(st.surface);
+                for (const tr of st.rects) {
+                  const ix0 = Math.max(tr.minX, chunkRect.minX);
+                  const ix1 = Math.min(tr.maxX, chunkRect.maxX);
+                  const iz0 = Math.max(tr.minZ, chunkRect.minZ);
+                  const iz1 = Math.min(tr.maxZ, chunkRect.maxZ);
+                  if (ix1 - ix0 <= 0.02 || iz1 - iz0 <= 0.02) continue;
+                  const midX = (ix0 + ix1) * 0.5;
+                  const midZ = (iz0 + iz1) * 0.5;
+                  const overlay = createChunkedHorizontalTile(ix0, ix1, iz0, iz1, b, stMat, baseY, false);
+                  spatialCulling.addNode(overlay, midX, midZ, fl, 'structure');
+                  if (hasFloorBelow && sparseOccupiedByFloor.get(fl - 1)?.has(key)) {
+                    const soffitTile = createChunkedHorizontalTile(
+                      ix0,
+                      ix1,
+                      iz0,
+                      iz1,
+                      b,
+                      mats.ceilingMat,
+                      baseY - SLAB_THICKNESS,
+                      true
+                    );
+                    spatialCulling.addNode(soffitTile, midX, midZ, fl - 1, 'structure');
+                  }
+                }
               }
             }
             if (wantCeiling && fl === maxPresentFloor) {
-              const roofMidX = (chunkRect.minX + chunkRect.maxX) * 0.5;
-              const roofMidZ = (chunkRect.minZ + chunkRect.maxZ) * 0.5;
-              if (!isInsideAnyRect(roofMidX, roofMidZ, outdoorRects)) {
+              const roofCuts = [...outdoorRects, ...ceilingCutsFor(fl)];
+              const roofRects = computeSlabRectangles(chunkRect, roofCuts, [chunkRect]);
+              for (const cr of roofRects) {
+                const crMidX = (cr.minX + cr.maxX) * 0.5;
+                const crMidZ = (cr.minZ + cr.maxZ) * 0.5;
                 const ceilTile = createChunkedHorizontalTile(
-                  chunkRect.minX,
-                  chunkRect.maxX,
-                  chunkRect.minZ,
-                  chunkRect.maxZ,
+                  cr.minX,
+                  cr.maxX,
+                  cr.minZ,
+                  cr.maxZ,
                   b,
                   mats.ceilingMat,
                   baseY + H,
                   true
                 );
-                spatialCulling.addNode(ceilTile, roofMidX, roofMidZ, fl, 'structure');
+                spatialCulling.addNode(ceilTile, crMidX, crMidZ, fl, 'structure');
               }
             }
             if (wantCeiling) {
@@ -1603,6 +1777,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
                   if (lx < b.minX + 1 || lx > b.maxX - 1 || lz < b.minZ + 1 || lz > b.maxZ - 1) continue;
                   if (isInsideAnyRect(lx, lz, aboveOpenings)) continue;
                   if (isInsideAnyRect(lx, lz, outdoorRects)) continue;
+                  if (insideCeilingCut(lx, lz, fl)) continue;
                   let arr = ledBuckets.get(chunk);
                   if (!arr) {
                     arr = [];
@@ -1635,7 +1810,12 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
           }
         }
       } else {
-        for (const rect of flInfo.rects) {
+        const floorLayers = [{ rects: flInfo.baseRects || flInfo.rects, mat: mats.floorMat }];
+        for (const st of flInfo.surfaceTiles || []) {
+          floorLayers.push({ rects: st.rects, mat: resolveSurfaceMaterial(st.surface) });
+        }
+        for (const layer of floorLayers)
+        for (const rect of layer.rects) {
           const tiles = sliceRectByChunks(rect, 16);
           for (const tile of tiles) {
             const midX = (tile.minX + tile.maxX) * 0.5;
@@ -1646,7 +1826,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
               tile.minZ,
               tile.maxZ,
               b,
-              mats.floorMat,
+              layer.mat,
               baseY,
               false
             );
@@ -1670,6 +1850,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
       }
 
       for (const op of flOpenings) {
+        if (op.fromSurface) continue;
         const ox0 = Math.max(b.minX, op.minX);
         const ox1 = Math.min(b.maxX, op.maxX);
         const oz0 = Math.max(b.minZ, op.minZ);
@@ -1695,10 +1876,11 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
         }
       }
 
-      if (!isSparseCampus && fl === maxPresentFloor && flMeta?.hasCeiling !== false) {
+      if (!isSparseCampus && fl === maxPresentFloor && flMeta?.hasCeiling !== false && !floorUsesCustomCeiling(fl)) {
+        const roofCuts = [...outdoorRects, ...ceilingCutsFor(fl)];
         const roofRects = flMeta?.hasFullSlab === false
-          ? computeSlabRectangles(b, outdoorRects, flInfo.rects)
-          : computeSlabRectangles(b, outdoorRects, null);
+          ? computeSlabRectangles(b, roofCuts, flInfo.rects)
+          : computeSlabRectangles(b, roofCuts, null);
         const roofY = baseY + H;
         for (const rect of roofRects) {
           const tiles = sliceRectByChunks(rect, 16);
@@ -1718,7 +1900,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
         }
       }
 
-      if (!isSparseCampus && flMeta?.hasCeiling !== false) {
+      if (!isSparseCampus && flMeta?.hasCeiling !== false && !floorUsesCustomCeiling(fl)) {
         const ceilY = fl === maxPresentFloor ? baseY + H : baseY + floorH - SLAB_THICKNESS;
         const aboveOpenings = openingsByFloor.get(fl + 1) || null;
         const ledStepX = b.width > 60 ? 8.0 : 4.75;
@@ -1729,6 +1911,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
           for (let lz = b.minZ + 3.0; lz <= b.maxZ - 2.0; lz += ledStepZ) {
             if (isInsideAnyRect(lx, lz, aboveOpenings)) continue;
             if (isInsideAnyRect(lx, lz, outdoorRects)) continue;
+            if (insideCeilingCut(lx, lz, fl)) continue;
             if (flMeta?.hasFullSlab === false && !isInsideAnyRect(lx, lz, flInfo.rects)) continue;
             const chunk = spatialCulling.getOrCreateChunk(lx, lz, fl);
             let arr = ledBuckets.get(chunk);
@@ -1750,6 +1933,68 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
             dummyLed.updateMatrix();
             framesInst.setMatrixAt(i, dummyLed.matrix);
             dummyLed.position.set(lx, ceilY - 0.09, lz);
+            dummyLed.rotation.set(Math.PI / 2, 0, 0);
+            dummyLed.updateMatrix();
+            panelsInst.setMatrixAt(i, dummyLed.matrix);
+          }
+          framesInst.instanceMatrix.needsUpdate = true;
+          panelsInst.instanceMatrix.needsUpdate = true;
+          ceilingPanelMeshes.push(panelsInst);
+          chunk.structureGroup.add(framesInst);
+          chunk.structureGroup.add(panelsInst);
+        }
+      }
+    }
+
+    for (const cs of walkableSurfaces.ceilingSlabs || []) {
+      const sf = cs.surface;
+      const csMat = resolveSurfaceMaterial(sf);
+      const ledBuckets = new Map();
+      for (const rect of cs.rects) {
+        for (const tile of sliceRectByChunks(rect, 16)) {
+          const midX = (tile.minX + tile.maxX) * 0.5;
+          const midZ = (tile.minZ + tile.maxZ) * 0.5;
+          const ceilTile = createChunkedHorizontalTile(tile.minX, tile.maxX, tile.minZ, tile.maxZ, b, csMat, cs.y, true);
+          spatialCulling.addNode(ceilTile, midX, midZ, cs.floor, 'structure');
+        }
+        if (sf.lighting === 'panels') {
+          const stepX = 4.75;
+          const stepZ = 6.0;
+          const nX = Math.max(1, Math.floor((rect.maxX - rect.minX) / stepX));
+          const nZ = Math.max(1, Math.floor((rect.maxZ - rect.minZ) / stepZ));
+          const offX = (rect.maxX - rect.minX - (nX - 1) * stepX) * 0.5;
+          const offZ = (rect.maxZ - rect.minZ - (nZ - 1) * stepZ) * 0.5;
+          for (let ix = 0; ix < nX; ix++) {
+            for (let iz = 0; iz < nZ; iz++) {
+              const lx = rect.minX + offX + ix * stepX;
+              const lz = rect.minZ + offZ + iz * stepZ;
+              const chunk = spatialCulling.getOrCreateChunk(lx, lz, cs.floor);
+              let arr = ledBuckets.get(chunk);
+              if (!arr) {
+                arr = [];
+                ledBuckets.set(chunk, arr);
+              }
+              arr.push([lx, lz]);
+            }
+          }
+        }
+      }
+      if (ledBuckets.size > 0) {
+        const lightCol = new THREE.Color(sf.lightColor || '#fff7e0');
+        const panelMat = mats.ledPanelMat.clone();
+        panelMat.userData = {};
+        panelMat.emissive = lightCol.clone();
+        panelMat.emissiveIntensity = Math.max(0.1, Number(sf.lightIntensity) || 1);
+        for (const [chunk, posList] of ledBuckets.entries()) {
+          const framesInst = new THREE.InstancedMesh(frameGeoShared, mats.ledFrameMat, posList.length);
+          const panelsInst = new THREE.InstancedMesh(panelGeoShared, panelMat, posList.length);
+          for (let i = 0; i < posList.length; i++) {
+            const [lx, lz] = posList[i];
+            dummyLed.position.set(lx, cs.y - 0.05, lz);
+            dummyLed.rotation.set(0, 0, 0);
+            dummyLed.updateMatrix();
+            framesInst.setMatrixAt(i, dummyLed.matrix);
+            dummyLed.position.set(lx, cs.y - 0.09, lz);
             dummyLed.rotation.set(Math.PI / 2, 0, 0);
             dummyLed.updateMatrix();
             panelsInst.setMatrixAt(i, dummyLed.matrix);
@@ -2131,6 +2376,81 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
       interactables.push(doorEntry);
     };
 
+    const buildVideoScreenObject = (obj, cat, w, d, rotRad, objBaseY, objFloor) => {
+      const sw = Math.max(0.3, Number(obj.w) || SCREEN_DEFAULTS.w);
+      const sh = Math.max(0.2, Number(obj.screenH) || SCREEN_DEFAULTS.screenH);
+      const sd = Math.max(0.04, Number(obj.d) || 0.12);
+      const elev = Number.isFinite(Number(obj.elevation)) ? Number(obj.elevation) : SCREEN_DEFAULTS.elevation;
+      const grp = new THREE.Group();
+      grp.userData.screenId = obj.id;
+      grp.position.set(obj.x, objBaseY + elev + sh * 0.5, obj.z);
+      grp.rotation.y = rotRad;
+      const scrChunk = spatialCulling.addNode(grp, obj.x, obj.z, objFloor, 'structure');
+
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: obj.color || '#0f172a',
+        roughness: 0.45,
+        metalness: 0.6
+      });
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(sw + 0.14, sh + 0.14, sd), frameMat);
+      frame.position.z = sd * 0.5;
+      frame.castShadow = true;
+      grp.add(frame);
+
+      const idleTex = makeCanvasTexture(512, Math.max(64, Math.round((512 * sh) / sw)), (ctx, cw, ch) => {
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, cw, ch);
+        const grad = ctx.createLinearGradient(0, 0, cw, ch);
+        grad.addColorStop(0, 'rgba(56,189,248,0.22)');
+        grad.addColorStop(1, 'rgba(99,102,241,0.12)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `bold ${Math.round(ch * 0.2)}px sans-serif`;
+        ctx.fillText('📺 Écran vidéo', cw / 2, ch * 0.42);
+        ctx.font = `${Math.round(ch * 0.11)}px sans-serif`;
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('Appuyez sur E pour choisir une vidéo', cw / 2, ch * 0.66);
+      });
+      const screenMat = new THREE.MeshBasicMaterial({ map: idleTex, toneMapped: false });
+      const surface = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), screenMat);
+      surface.position.z = sd + 0.004;
+      grp.add(surface);
+      grp.updateWorldMatrix(true, true);
+      if (scrChunk) {
+        spatialCulling.expandChunkBounds(scrChunk, new THREE.Box3().setFromObject(grp));
+      }
+
+      const entry = {
+        id: obj.id,
+        type: 'video_screen',
+        screenId: obj.id,
+        label: `[E] 📺 ${obj.label && obj.label !== cat.shortLabel ? obj.label : 'Écran vidéo'}`,
+        position: new THREE.Vector3(obj.x, objBaseY + Math.min(elev, 1.5), obj.z),
+        screenCenter: new THREE.Vector3(obj.x, objBaseY + elev + sh * 0.5, obj.z),
+        floor: objFloor,
+        rotation: rotRad,
+        interactRadius: Math.max(cat.interactRadius || 3.2, Math.min(8, sw * 0.9)),
+        mesh: grp,
+        highlightMats: [frameMat],
+        surface,
+        idleTexture: idleTex,
+        width: sw,
+        height: sh,
+        audio: {
+          enabled: obj.audioEnabled !== false,
+          volume: Number.isFinite(Number(obj.volume)) ? Number(obj.volume) : SCREEN_DEFAULTS.volume,
+          refDistance: Number(obj.refDistance) || SCREEN_DEFAULTS.refDistance,
+          maxDistance: Number(obj.maxDistance) || SCREEN_DEFAULTS.maxDistance,
+          rolloff: Number(obj.rolloff) || SCREEN_DEFAULTS.rolloff
+        }
+      };
+      videoScreens.push(entry);
+      interactables.push(entry);
+    };
+
     for (const obj of mapData.objects || []) {
       const cat = getCatalogItem(obj.type);
       if (!cat) continue;
@@ -2178,10 +2498,60 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
 
       if (cat.isCustomModel) {
         const modelGrp = new THREE.Group();
-        modelGrp.position.set(obj.x, objBaseY + (Number(obj.elevation) || 0), obj.z);
+        const elevY = objBaseY + (Number(obj.elevation) || 0);
+        modelGrp.position.set(obj.x, elevY, obj.z);
         modelGrp.rotation.y = rotRad;
-        spatialCulling.addNode(modelGrp, obj.x, obj.z, objFloor, 'detail');
-        attachImportedModel(modelGrp, mapData.models, obj);
+        const modelEntry = (mapData.models || []).find((m) => m.id === obj.modelId);
+        const nat = modelEntry?.size || [1, 1, 1];
+        const scaledSize = [
+          Math.max(0.001, obj.w || nat[0]),
+          Math.max(0.001, nat[1] * (Number(obj.scaleY) > 0 ? Number(obj.scaleY) : 1)),
+          Math.max(0.001, obj.d || nat[2])
+        ];
+        const largeModel = Math.max(scaledSize[0], scaledSize[1], scaledSize[2]) >= 3;
+        let modelChunk = null;
+        if (obj.alwaysVisible === true) {
+          modelGrp.matrixAutoUpdate = false;
+          modelGrp.updateMatrix();
+          worldGroup.add(modelGrp);
+        } else {
+          modelChunk = spatialCulling.addNode(modelGrp, obj.x, obj.z, objFloor, largeModel ? 'structure' : 'detail');
+          if (modelChunk) {
+            const cos = Math.abs(Math.cos(rotRad));
+            const sin = Math.abs(Math.sin(rotRad));
+            const halfExtX = (scaledSize[0] * cos + scaledSize[2] * sin) * 0.5;
+            const halfExtZ = (scaledSize[0] * sin + scaledSize[2] * cos) * 0.5;
+            const estBox = new THREE.Box3(
+              new THREE.Vector3(obj.x - halfExtX, elevY, obj.z - halfExtZ),
+              new THREE.Vector3(obj.x + halfExtX, elevY + scaledSize[1], obj.z + halfExtZ)
+            );
+            spatialCulling.expandChunkBounds(modelChunk, estBox);
+          }
+        }
+        const cullingRef = spatialCulling;
+        const surfacesRef = walkableSurfaces;
+        const skipMeshCol = Boolean(buildOpts.skipMeshCollision ?? defaultSkipMeshCollision);
+        attachImportedModel(modelGrp, mapData.models, obj).then((ok) => {
+          if (!ok || cullingRef !== spatialCulling || surfacesRef !== walkableSurfaces) return;
+          modelGrp.updateWorldMatrix(true, true);
+          if (modelChunk) {
+            const worldBox = new THREE.Box3().setFromObject(modelGrp);
+            cullingRef.expandChunkBounds(modelChunk, worldBox);
+          }
+          if (!skipMeshCol && obj.collision === true) {
+            const grid = buildMeshCollisionGrid(modelGrp, { cell: obj.collisionCell, id: obj.id });
+            if (grid) {
+              grid.floor = objFloor;
+              if (!Array.isArray(surfacesRef.modelGrids)) surfacesRef.modelGrids = [];
+              surfacesRef.modelGrids.push(grid);
+            }
+          }
+        });
+        continue;
+      }
+
+      if (cat.isScreen) {
+        buildVideoScreenObject(obj, cat, w, d, rotRad, objBaseY, objFloor);
         continue;
       }
 
@@ -3641,6 +4011,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
     pcStations.length = 0;
     pcInteractiveSurfaces.length = 0;
     shopKiosks.length = 0;
+    videoScreens.length = 0;
     ceilingPanelMeshes.length = 0;
     animatedRefs.rings.length = 0;
     animatedRefs.leds.length = 0;
@@ -3669,11 +4040,12 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
 
     const rawNext = nextMapData || createDefaultMap();
     const skipCombatFallback = resolveSkipCombatFallback(rawNext, rebuildOpts);
+    const skipMeshCollision = rebuildOpts.skipMeshCollision ?? defaultSkipMeshCollision;
     currentMapData = normalizeMapData(rawNext);
     const dynColliders = getDynamicMapColliders(currentMapData);
     for (const c of dynColliders) colliders.push(c);
 
-    renderMapIntoGroup(currentMapData, { skipCombatFallback });
+    renderMapIntoGroup(currentMapData, { skipCombatFallback, skipMeshCollision });
     updateStationBadges(lastGrades);
     updateLeaderboardBoard(lastLeaderboardEntries, lastLocalPlayerName);
     return currentMapData;
@@ -4050,6 +4422,7 @@ export function buildLabWorld(scene, initialMapData = null, options = {}) {
     pcStations,
     pcInteractiveSurfaces,
     shopKiosks,
+    videoScreens,
     spatialHash,
     get spatialCulling() {
       return spatialCulling;

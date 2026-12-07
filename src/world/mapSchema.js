@@ -1,3 +1,4 @@
+import { meshGridCeilingY, meshGridSurfaceY } from './meshGridQuery.js';
 import {
   PLATEAU_SPAWN,
   PLATEAU_TEACHER_POS,
@@ -16,6 +17,43 @@ export const MAX_MAP_SIZE = 2000;
 export const CAMPUS_SIZE_PRESETS = [250, 500, 1000, 2000];
 export const DEFAULT_FLOOR_HEIGHT = 3.8;
 export const SLAB_THICKNESS = 0.22;
+export const MAX_SURFACES = 600;
+export const SURFACE_KINDS = ['floor', 'ceiling'];
+export const SURFACE_MODES = ['add', 'cut'];
+export const FLOOR_SURFACE_MATERIALS = [
+  { id: 'tile', label: 'Carrelage', color: '#cbd5e1' },
+  { id: 'concrete', label: 'Béton', color: '#94a3b8' },
+  { id: 'grass', label: 'Pelouse / Vert', color: '#4d8f3a' },
+  { id: 'asphalt', label: 'Bitume', color: '#334155' },
+  { id: 'path', label: 'Allée', color: '#a8a29e' },
+  { id: 'sport', label: 'Terrain de sport', color: '#c2410c' },
+  { id: 'metal', label: 'Métal brossé', color: '#64748b' },
+  { id: 'wood', label: 'Parquet', color: '#92400e' },
+  { id: 'plain', label: 'Couleur unie', color: '#64748b' }
+];
+export const CEILING_SURFACE_MATERIALS = [
+  { id: 'tile', label: 'Dalles de plafond', color: '#e2e8f0' },
+  { id: 'plain', label: 'Couleur unie', color: '#e2e8f0' },
+  { id: 'concrete', label: 'Béton', color: '#94a3b8' },
+  { id: 'metal', label: 'Métal brossé', color: '#64748b' },
+  { id: 'wood', label: 'Bois', color: '#92400e' },
+  { id: 'glass', label: 'Verrière (verre)', color: '#7dd3fc' }
+];
+export const CEILING_LIGHT_MODES = [
+  { id: 'none', label: 'Aucun' },
+  { id: 'panels', label: 'Dalles LED' },
+  { id: 'full', label: 'Plafond lumineux' }
+];
+export const SCREEN_DEFAULTS = {
+  w: 4,
+  screenH: 2.25,
+  elevation: 1.2,
+  volume: 1,
+  refDistance: 2,
+  maxDistance: 30,
+  rolloff: 1.5,
+  audioEnabled: true
+};
 
 export function clampFloor(f) {
   const n = Math.round(Number(f));
@@ -1019,6 +1057,90 @@ export const MAP_ITEM_CATALOG = [
   }
 ];
 
+MAP_ITEM_CATALOG.push(
+  {
+    type: 'surface_floor',
+    category: 'arch',
+    subGroup: 'Sols & Plafonds',
+    label: 'Surface de sol',
+    shortLabel: 'Surface sol',
+    icon: '🟫',
+    isSurface: true,
+    surfaceKind: 'floor',
+    surfaceMode: 'add',
+    defaultW: 8.0,
+    defaultD: 8.0,
+    defaultH: 0.04,
+    defaultColor: '#cbd5e1',
+    collides: false
+  },
+  {
+    type: 'surface_floor_cut',
+    category: 'arch',
+    subGroup: 'Sols & Plafonds',
+    label: 'Zone sans sol (Ouverture / Fosse)',
+    shortLabel: 'Zone sans sol',
+    icon: '🕳️',
+    isSurface: true,
+    surfaceKind: 'floor',
+    surfaceMode: 'cut',
+    defaultW: 4.0,
+    defaultD: 4.0,
+    defaultH: 0.04,
+    defaultColor: '#f59e0b',
+    collides: false
+  },
+  {
+    type: 'surface_ceiling',
+    category: 'arch',
+    subGroup: 'Sols & Plafonds',
+    label: 'Surface de plafond',
+    shortLabel: 'Plafond',
+    icon: '☁️',
+    isSurface: true,
+    surfaceKind: 'ceiling',
+    surfaceMode: 'add',
+    defaultW: 8.0,
+    defaultD: 8.0,
+    defaultH: 0.04,
+    defaultColor: '#e2e8f0',
+    collides: false
+  },
+  {
+    type: 'surface_ceiling_cut',
+    category: 'arch',
+    subGroup: 'Sols & Plafonds',
+    label: 'Zone sans plafond (Ciel ouvert)',
+    shortLabel: 'Sans plafond',
+    icon: '☀️',
+    isSurface: true,
+    surfaceKind: 'ceiling',
+    surfaceMode: 'cut',
+    defaultW: 6.0,
+    defaultD: 6.0,
+    defaultH: 0.04,
+    defaultColor: '#38bdf8',
+    collides: false
+  }
+);
+
+MAP_ITEM_CATALOG.push({
+  type: 'video_screen',
+  category: 'tech',
+  subGroup: 'Multimédia',
+  label: 'Écran vidéo interactif (MP4 / YouTube)',
+  shortLabel: 'Écran vidéo',
+  icon: '📺',
+  defaultW: SCREEN_DEFAULTS.w,
+  defaultD: 0.12,
+  defaultH: SCREEN_DEFAULTS.screenH,
+  defaultColor: '#0f172a',
+  collides: false,
+  wallMount: true,
+  isScreen: true,
+  interactRadius: 3.2
+});
+
 MAP_ITEM_CATALOG.push({
   type: 'custom_model',
   category: 'models',
@@ -1610,6 +1732,7 @@ export function normalizeMapData(raw) {
     rawFloorsInput.some((f) => clampFloor(typeof f === 'object' ? f?.index : f) !== 0) ||
     rawWalls.some((w) => w && w.floor !== undefined && clampFloor(w.floor) !== 0) ||
     rawZones.some((z) => z && z.floor !== undefined && clampFloor(z.floor) !== 0) ||
+    (Array.isArray(src.surfaces) && src.surfaces.some((sf) => sf && sf.floor !== undefined && clampFloor(sf.floor) !== 0)) ||
     rawOpenings.some((op) => op && op.floor !== undefined && clampFloor(op.floor) !== 0) ||
     rawObjects.some((o) => {
       if (!o || typeof o !== 'object') return false;
@@ -1816,6 +1939,23 @@ export function normalizeMapData(raw) {
       normObj.modelId = cleanText(o.modelId, 36, '');
       normObj.scaleY = Number(clampNum(o.scaleY, 0.001, 10000, 1).toFixed(4));
       normObj.elevation = Number(clampNum(o.elevation, -50, 500, 0).toFixed(3));
+      normObj.collision = o.collision === true;
+      normObj.alwaysVisible = o.alwaysVisible === true;
+      normObj.collisionCell = Number(clampNum(o.collisionCell, 0.08, 1, 0.25).toFixed(2));
+    }
+    if (cat.isScreen) {
+      normObj.w = Number(clampNum(o.w, 0.3, 60, SCREEN_DEFAULTS.w).toFixed(2));
+      normObj.d = Number(clampNum(o.d, 0.04, 2, cat.defaultD).toFixed(2));
+      normObj.screenH = Number(clampNum(o.screenH, 0.2, 40, SCREEN_DEFAULTS.screenH).toFixed(2));
+      normObj.elevation = Number(clampNum(o.elevation, -5, 60, SCREEN_DEFAULTS.elevation).toFixed(2));
+      normObj.volume = Number(clampNum(o.volume, 0, 1, SCREEN_DEFAULTS.volume).toFixed(2));
+      normObj.refDistance = Number(clampNum(o.refDistance, 0.5, 200, SCREEN_DEFAULTS.refDistance).toFixed(1));
+      normObj.maxDistance = Number(
+        clampNum(o.maxDistance, normObj.refDistance + 0.5, 400, Math.max(SCREEN_DEFAULTS.maxDistance, normObj.refDistance + 0.5)).toFixed(1)
+      );
+      normObj.rolloff = Number(clampNum(o.rolloff, 0.2, 6, SCREEN_DEFAULTS.rolloff).toFixed(2));
+      normObj.audioEnabled = o.audioEnabled !== false;
+      normObj.screenId = normObj.id;
     }
     if (cat.type === 'spawn_point') {
       spawnFromObjects = normObj;
@@ -1855,6 +1995,48 @@ export function normalizeMapData(raw) {
     });
   }
 
+  const rawSurfaces = Array.isArray(src.surfaces) ? src.surfaces : [];
+  const surfaces = [];
+  const surfaceIds = new Set();
+  for (let i = 0; i < rawSurfaces.length && surfaces.length < MAX_SURFACES; i++) {
+    const sf = rawSurfaces[i];
+    if (!sf || typeof sf !== 'object') continue;
+    const kind = sf.kind === 'ceiling' ? 'ceiling' : 'floor';
+    const mode = sf.mode === 'cut' ? 'cut' : 'add';
+    let sMinX = clampNum(sf.minX, minX, maxX, 0);
+    let sMaxX = clampNum(sf.maxX, minX, maxX, 0);
+    let sMinZ = clampNum(sf.minZ, minZ, maxZ, 0);
+    let sMaxZ = clampNum(sf.maxZ, minZ, maxZ, 0);
+    if (sMinX > sMaxX) [sMinX, sMaxX] = [sMaxX, sMinX];
+    if (sMinZ > sMaxZ) [sMinZ, sMaxZ] = [sMaxZ, sMinZ];
+    if (sMaxX - sMinX < 0.1 || sMaxZ - sMinZ < 0.1) continue;
+    const matList = kind === 'ceiling' ? CEILING_SURFACE_MATERIALS : FLOOR_SURFACE_MATERIALS;
+    const matDef = matList.find((m) => m.id === sf.material) || matList[0];
+    let sid = cleanText(sf.id, 40, `surf-${i + 1}`);
+    if (surfaceIds.has(sid)) sid = `${sid}-${i + 1}`;
+    surfaceIds.add(sid);
+    const entry = {
+      id: sid,
+      kind,
+      mode,
+      floor: clampFloor(sf.floor ?? 0),
+      name: cleanText(sf.name, 48, kind === 'ceiling' ? 'Plafond' : 'Sol'),
+      minX: Number(sMinX.toFixed(2)),
+      maxX: Number(sMaxX.toFixed(2)),
+      minZ: Number(sMinZ.toFixed(2)),
+      maxZ: Number(sMaxZ.toFixed(2)),
+      material: matDef.id,
+      color: cleanColor(sf.color, matDef.color)
+    };
+    if (kind === 'ceiling') {
+      entry.height = Number(clampNum(sf.height, 0, 12, 0).toFixed(2));
+      entry.lighting = CEILING_LIGHT_MODES.some((m) => m.id === sf.lighting) ? sf.lighting : 'none';
+      entry.lightColor = cleanColor(sf.lightColor, '#fff7e0');
+      entry.lightIntensity = Number(clampNum(sf.lightIntensity, 0.1, 4, 1).toFixed(2));
+    }
+    surfaces.push(entry);
+  }
+
   const floorMetaMap = new Map();
   const ensureFloor = (fl, overrides = null) => {
     const idx = clampFloor(fl);
@@ -1863,7 +2045,8 @@ export function normalizeMapData(raw) {
         index: idx,
         label: formatFloorLabel(idx),
         hasFullSlab: true,
-        hasCeiling: true
+        hasCeiling: true,
+        ceilingMode: 'auto'
       });
     }
     if (overrides && typeof overrides === 'object') {
@@ -1879,6 +2062,7 @@ export function normalizeMapData(raw) {
       }
       if (overrides.hasFullSlab !== undefined) cur.hasFullSlab = Boolean(overrides.hasFullSlab);
       if (overrides.hasCeiling !== undefined) cur.hasCeiling = Boolean(overrides.hasCeiling);
+      if (overrides.ceilingMode !== undefined) cur.ceilingMode = overrides.ceilingMode === 'custom' ? 'custom' : 'auto';
     }
   };
   ensureFloor(0);
@@ -1893,6 +2077,7 @@ export function normalizeMapData(raw) {
     if (o.targetFloor !== undefined) ensureFloor(o.targetFloor);
   }
   for (const op of openings) ensureFloor(op.floor);
+  for (const sf of surfaces) ensureFloor(sf.floor);
 
   const floors = [...floorMetaMap.values()].sort((a, b) => a.index - b.index);
 
@@ -1927,6 +2112,9 @@ export function normalizeMapData(raw) {
   };
   if (openings.length > 0) {
     out.openings = openings;
+  }
+  if (surfaces.length > 0) {
+    out.surfaces = surfaces;
   }
   if (bookmarks.length > 0) {
     out.bookmarks = bookmarks;
@@ -2832,6 +3020,19 @@ export function computeEffectiveFloorOpenings(mapData) {
       autoFromStairId: op.autoFromStairId || ''
     });
   }
+  for (const sf of mapData?.surfaces || []) {
+    if (sf.kind !== 'floor' || sf.mode !== 'cut') continue;
+    list.push({
+      id: sf.id,
+      floor: clampFloor(sf.floor ?? 0),
+      minX: Number(sf.minX),
+      maxX: Number(sf.maxX),
+      minZ: Number(sf.minZ),
+      maxZ: Number(sf.maxZ),
+      autoFromStairId: '',
+      fromSurface: true
+    });
+  }
   for (const o of mapData?.objects || []) {
     const cat = getCatalogItem(o.type);
     if (!cat) continue;
@@ -2913,6 +3114,66 @@ export function computeSlabRectangles(bounds, openings = [], customSlabs = null)
   return rects;
 }
 
+function rectsOverlap(a, b) {
+  return a.maxX - b.minX > 0.04 && b.maxX - a.minX > 0.04 && a.maxZ - b.minZ > 0.04 && b.maxZ - a.minZ > 0.04;
+}
+
+export function subtractRectList(rects, cutters, bounds) {
+  if (!Array.isArray(rects) || rects.length === 0) return [];
+  const cuts = (cutters || []).filter(Boolean);
+  if (cuts.length === 0) return rects.map((r) => ({ minX: r.minX, maxX: r.maxX, minZ: r.minZ, maxZ: r.maxZ }));
+  let out = [];
+  for (const r of rects) {
+    const rem = computeSlabRectangles(bounds, cuts, [r]);
+    for (const q of rem) out.push(q);
+  }
+  return out;
+}
+
+export function applyRectHandleResize(rect, handle, worldX, worldZ, bounds = null, minSize = 0.4) {
+  const minSpan = Math.max(0.1, Number(minSize) || 0.4);
+  let minX = Number(rect?.minX) || 0;
+  let maxX = Number(rect?.maxX) || 0;
+  let minZ = Number(rect?.minZ) || 0;
+  let maxZ = Number(rect?.maxZ) || 0;
+  if (minX > maxX) [minX, maxX] = [maxX, minX];
+  if (minZ > maxZ) [minZ, maxZ] = [maxZ, minZ];
+  const bMinX = Number.isFinite(Number(bounds?.minX)) ? Number(bounds.minX) : -Infinity;
+  const bMaxX = Number.isFinite(Number(bounds?.maxX)) ? Number(bounds.maxX) : Infinity;
+  const bMinZ = Number.isFinite(Number(bounds?.minZ)) ? Number(bounds.minZ) : -Infinity;
+  const bMaxZ = Number.isFinite(Number(bounds?.maxZ)) ? Number(bounds.maxZ) : Infinity;
+  const wx = Math.max(bMinX, Math.min(bMaxX, Number(worldX) || 0));
+  const wz = Math.max(bMinZ, Math.min(bMaxZ, Number(worldZ) || 0));
+  if (handle === 'w' || handle === 'nw' || handle === 'sw') {
+    minX = Math.min(wx, maxX - minSpan);
+  }
+  if (handle === 'e' || handle === 'ne' || handle === 'se') {
+    maxX = Math.max(wx, minX + minSpan);
+  }
+  if (handle === 'n' || handle === 'nw' || handle === 'ne') {
+    minZ = Math.min(wz, maxZ - minSpan);
+  }
+  if (handle === 's' || handle === 'sw' || handle === 'se') {
+    maxZ = Math.max(wz, minZ + minSpan);
+  }
+  return {
+    minX: Number(minX.toFixed(2)),
+    maxX: Number(maxX.toFixed(2)),
+    minZ: Number(minZ.toFixed(2)),
+    maxZ: Number(maxZ.toFixed(2))
+  };
+}
+
+export function isOpenCeilingMode(floorMeta, surfaces, floor) {
+  if (floorMeta && floorMeta.ceilingMode === 'custom') return true;
+  if (floorMeta && floorMeta.hasCeiling === false) return true;
+  const fl = clampFloor(floor);
+  for (const sf of surfaces || []) {
+    if (sf.kind === 'ceiling' && sf.mode !== 'cut' && clampFloor(sf.floor ?? 0) === fl) return true;
+  }
+  return false;
+}
+
 export function buildWalkableSurfaceData(mapData) {
   const norm = mapData?.bounds && Array.isArray(mapData?.floors) ? mapData : normalizeMapData(mapData);
   const fh = Number(norm.floorHeight) || DEFAULT_FLOOR_HEIGHT;
@@ -2950,21 +3211,62 @@ export function buildWalkableSurfaceData(mapData) {
     });
   }
 
+  const surfaceList = Array.isArray(norm.surfaces) ? norm.surfaces : [];
+  const floorAddsByFloor = new Map();
+  const ceilAddsByFloor = new Map();
+  const ceilCutsByFloor = new Map();
+  for (const sf of surfaceList) {
+    const sfl = clampFloor(sf.floor ?? 0);
+    const rect = { minX: sf.minX, maxX: sf.maxX, minZ: sf.minZ, maxZ: sf.maxZ };
+    if (sf.kind === 'floor' && sf.mode === 'add') {
+      if (!floorAddsByFloor.has(sfl)) floorAddsByFloor.set(sfl, []);
+      floorAddsByFloor.get(sfl).push({ surface: sf, rect });
+    } else if (sf.kind === 'ceiling' && sf.mode === 'add') {
+      if (!ceilAddsByFloor.has(sfl)) ceilAddsByFloor.set(sfl, []);
+      ceilAddsByFloor.get(sfl).push({ surface: sf, rect });
+    } else if (sf.kind === 'ceiling' && sf.mode === 'cut') {
+      if (!ceilCutsByFloor.has(sfl)) ceilCutsByFloor.set(sfl, []);
+      ceilCutsByFloor.get(sfl).push(rect);
+    }
+  }
+  const hasExplicitCeilAdd = (fl) => (ceilAddsByFloor.get(fl) || []).length > 0;
+
   const slabFloors = [];
   for (const flMeta of norm.floors || [{ index: 0, hasFullSlab: true }]) {
     const fl = clampFloor(flMeta.index);
     const flOpenings = openingsByFloor.get(fl) || [];
     const customSlabs = customSlabsByFloor.get(fl) || [];
-    let rects = [];
+    let baseRects = [];
     if (flMeta.hasFullSlab !== false) {
       const outdoorCuts = fl > 0 ? outdoorZonesByFloor.get(0) || [] : [];
-      rects = computeSlabRectangles(norm.bounds, [...flOpenings, ...outdoorCuts]);
+      baseRects = computeSlabRectangles(norm.bounds, [...flOpenings, ...outdoorCuts]);
     } else if (customSlabs.length > 0) {
-      rects = computeSlabRectangles(norm.bounds, flOpenings, customSlabs);
+      baseRects = computeSlabRectangles(norm.bounds, flOpenings, customSlabs);
     }
+    const adds = floorAddsByFloor.get(fl) || [];
+    const surfaceTiles = [];
+    for (let i = 0; i < adds.length; i++) {
+      const later = [];
+      for (let j = i + 1; j < adds.length; j++) later.push(adds[j].rect);
+      const tileRects = subtractRectList(
+        computeSlabRectangles(norm.bounds, flOpenings, [adds[i].rect]),
+        later,
+        norm.bounds
+      );
+      if (tileRects.length > 0) surfaceTiles.push({ surface: adds[i].surface, rects: tileRects });
+    }
+    if (adds.length > 0) {
+      baseRects = subtractRectList(
+        baseRects,
+        adds.map((a) => a.rect),
+        norm.bounds
+      );
+    }
+    const rects = [...baseRects];
+    for (const t of surfaceTiles) for (const r of t.rects) rects.push(r);
     const baseY = fl * fh;
     slabsByFloor.set(fl, { floor: fl, y: baseY, rects });
-    slabFloors.push({ floor: fl, y: baseY, rects });
+    slabFloors.push({ floor: fl, y: baseY, rects, baseRects, surfaceTiles });
   }
   slabFloors.sort((a, b) => a.floor - b.floor);
 
@@ -2980,6 +3282,42 @@ export function buildWalkableSurfaceData(mapData) {
   const maxFloor = slabFloors.length > 0 ? slabFloors[slabFloors.length - 1].floor : 0;
   const minSurfaceY = minFloor * fh;
 
+  const floorMetaByIndex = new Map();
+  for (const fm of norm.floors || []) floorMetaByIndex.set(clampFloor(fm.index), fm);
+  const wallHeight = Number(norm.bounds?.height) || fh;
+  const ceilingSlabs = [];
+  const openCeilingFloors = new Set();
+  const ceilingCutsOut = new Map();
+  for (const flInfo of slabFloors) {
+    const fl = flInfo.floor;
+    const meta = floorMetaByIndex.get(fl) || null;
+    const cuts = ceilCutsByFloor.get(fl) || [];
+    if (cuts.length > 0) ceilingCutsOut.set(fl, cuts);
+    if (!isOpenCeilingMode(meta, surfaceList, fl) && !hasExplicitCeilAdd(fl)) continue;
+    openCeilingFloors.add(fl);
+    const adds = ceilAddsByFloor.get(fl) || [];
+    const isTop = fl === maxFloor;
+    const autoY = isTop ? fl * fh + wallHeight : fl * fh + fh - SLAB_THICKNESS - 0.01;
+    for (let i = 0; i < adds.length; i++) {
+      const later = [];
+      for (let j = i + 1; j < adds.length; j++) later.push(adds[j].rect);
+      const tileRects = subtractRectList(
+        computeSlabRectangles(norm.bounds, cuts, [adds[i].rect]),
+        later,
+        norm.bounds
+      );
+      if (tileRects.length === 0) continue;
+      const sf = adds[i].surface;
+      const y = sf.height > 0 ? fl * fh + sf.height : autoY;
+      ceilingSlabs.push({ floor: fl, y, surface: sf, rects: tileRects });
+    }
+  }
+
+  const outdoorRectsAll = [];
+  for (const [fl, list] of outdoorZonesByFloor.entries()) {
+    for (const r of list) outdoorRectsAll.push({ ...r, floor: fl });
+  }
+
   return {
     bounds: norm.bounds,
     floorHeight: fh,
@@ -2989,7 +3327,11 @@ export function buildWalkableSurfaceData(mapData) {
     slabFloors,
     slabsByFloor,
     openingsByFloor,
-    stairs
+    stairs,
+    ceilingSlabs,
+    openCeilingFloors,
+    ceilingCutsByFloor: ceilingCutsOut,
+    outdoorRects: outdoorRectsAll
   };
 }
 
@@ -3073,6 +3415,19 @@ export function evaluateSurfaceAt(surfaceData, x, z, currentFeetY = 0, options =
     }
   }
 
+  const meshGrids = surfaceData.modelGrids;
+  if (meshGrids && meshGrids.length > 0) {
+    for (let i = 0; i < meshGrids.length; i++) {
+      const my = meshGridSurfaceY(meshGrids[i], x, z, ceilingCutoff);
+      if (my > bestY) {
+        bestY = my;
+        bestOnRamp = true;
+        bestStairId = null;
+        bestFloor = getFloorFromY({ floorHeight: surfaceData.floorHeight }, my);
+      }
+    }
+  }
+
   if (bestY > -Infinity) {
     out.found = true;
     out.y = bestY;
@@ -3088,10 +3443,36 @@ export function evaluateSurfaceAt(surfaceData, x, z, currentFeetY = 0, options =
   return out;
 }
 
+function pointInRectList(x, z, rects) {
+  if (!rects) return false;
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return true;
+  }
+  return false;
+}
+
 export function getCeilingHeightAt(surfaceData, x, z, currentFeetY = 0) {
   if (!surfaceData) return 4.6;
   const fh = surfaceData.floorHeight || DEFAULT_FLOOR_HEIGHT;
-  let ceilingY = surfaceData.maxFloor * fh + (surfaceData.bounds?.height || fh);
+  const topCap = surfaceData.maxFloor * fh + (surfaceData.bounds?.height || fh);
+  const topIsCustom = Boolean(surfaceData.openCeilingFloors && surfaceData.openCeilingFloors.has(surfaceData.maxFloor));
+  let ceilingY = topCap;
+  if (topIsCustom) {
+    ceilingY = topCap + 60;
+  } else if (surfaceData.outdoorRects && pointInRectList(x, z, surfaceData.outdoorRects)) {
+    ceilingY = topCap + 60;
+  } else {
+    const topCuts = surfaceData.ceilingCutsByFloor?.get(surfaceData.maxFloor);
+    if (topCuts && pointInRectList(x, z, topCuts)) ceilingY = topCap + 60;
+  }
+  const ceilSlabs = surfaceData.ceilingSlabs || [];
+  for (let i = 0; i < ceilSlabs.length; i++) {
+    const cs = ceilSlabs[i];
+    if (cs.y <= currentFeetY + 0.65) continue;
+    if (cs.y >= ceilingY) continue;
+    if (pointInRectList(x, z, cs.rects)) ceilingY = cs.y;
+  }
   const slabFloors = surfaceData.slabFloors || [];
   for (let i = 0; i < slabFloors.length; i++) {
     const sf = slabFloors[i];
@@ -3108,6 +3489,13 @@ export function getCeilingHeightAt(surfaceData, x, z, currentFeetY = 0) {
       }
     }
   }
+  const meshGrids = surfaceData.modelGrids;
+  if (meshGrids && meshGrids.length > 0) {
+    for (let i = 0; i < meshGrids.length; i++) {
+      const my = meshGridCeilingY(meshGrids[i], x, z, currentFeetY + 0.65);
+      if (my < ceilingY) ceilingY = my;
+    }
+  }
   return ceilingY;
 }
 
@@ -3120,12 +3508,14 @@ export function duplicateFloorStructure(mapData, sourceFloor, targetFloor) {
   let seq = 1;
 
   const existingFloors = Array.isArray(clone.floors) ? clone.floors : [{ index: 0 }];
+  const srcMeta = existingFloors.find((f) => typeof f === 'object' && clampFloor(f.index) === srcFl);
   if (!existingFloors.some((f) => clampFloor(typeof f === 'object' ? f.index : f) === dstFl)) {
     existingFloors.push({
       index: dstFl,
       label: formatFloorLabel(dstFl),
-      hasFullSlab: true,
-      hasCeiling: true
+      hasFullSlab: srcMeta ? srcMeta.hasFullSlab !== false : true,
+      hasCeiling: srcMeta ? srcMeta.hasCeiling !== false : true,
+      ceilingMode: srcMeta?.ceilingMode === 'custom' ? 'custom' : 'auto'
     });
   }
   clone.floors = existingFloors;
@@ -3157,6 +3547,18 @@ export function duplicateFloorStructure(mapData, sourceFloor, targetFloor) {
       id: `obj-dup-${stamp}-${seq++}`,
       floor: dstFl
     });
+  }
+
+  const srcSurfaces = (clone.surfaces || []).filter((sf) => clampFloor(sf.floor ?? 0) === srcFl);
+  if (srcSurfaces.length > 0) {
+    if (!Array.isArray(clone.surfaces)) clone.surfaces = [];
+    for (const sf of srcSurfaces) {
+      clone.surfaces.push({
+        ...sf,
+        id: `surf-dup-${stamp}-${seq++}`,
+        floor: dstFl
+      });
+    }
   }
 
   return normalizeMapData(clone);
@@ -3335,7 +3737,8 @@ export function getFloorContentCount(mapData, floor) {
     (mapData?.walls || []).filter(on).length +
     (mapData?.zones || []).filter(on).length +
     (mapData?.objects || []).filter(on).length +
-    (mapData?.openings || []).filter(on).length
+    (mapData?.openings || []).filter(on).length +
+    (mapData?.surfaces || []).filter(on).length
   );
 }
 
@@ -3345,7 +3748,8 @@ export function getFloorEntityRefs(mapData, floor) {
   return [
     ...(mapData?.walls || []).filter(on).map((e) => ({ kind: 'wall', id: e.id })),
     ...(mapData?.zones || []).filter(on).map((e) => ({ kind: 'zone', id: e.id })),
-    ...(mapData?.objects || []).filter(on).map((e) => ({ kind: 'object', id: e.id }))
+    ...(mapData?.objects || []).filter(on).map((e) => ({ kind: 'object', id: e.id })),
+    ...(mapData?.surfaces || []).filter(on).map((e) => ({ kind: 'surface', id: e.id }))
   ];
 }
 
@@ -3383,7 +3787,8 @@ export function moveFloorContents(mapData, sourceFloor, targetFloor, mode = 'mov
     remap(clone.walls, false) +
     remap(clone.zones, false) +
     remap(clone.objects, true) +
-    remap(clone.openings, false);
+    remap(clone.openings, false) +
+    remap(clone.surfaces, false);
 
   const floors = Array.isArray(clone.floors) ? clone.floors : [];
   const metaOf = (idx) => {
@@ -3397,7 +3802,7 @@ export function moveFloorContents(mapData, sourceFloor, targetFloor, mode = 'mov
   const srcMeta = metaOf(srcFl);
   const dstMeta = metaOf(dstFl);
   if (swap) {
-    const keys = ['hasFullSlab', 'hasCeiling'];
+    const keys = ['hasFullSlab', 'hasCeiling', 'ceilingMode'];
     for (const k of keys) {
       const tmp = srcMeta[k];
       srcMeta[k] = dstMeta[k];
@@ -3406,6 +3811,7 @@ export function moveFloorContents(mapData, sourceFloor, targetFloor, mode = 'mov
   } else if (dstCount === 0) {
     dstMeta.hasFullSlab = srcMeta.hasFullSlab;
     dstMeta.hasCeiling = srcMeta.hasCeiling;
+    dstMeta.ceilingMode = srcMeta.ceilingMode;
   }
   clone.floors = floors;
 

@@ -135,7 +135,9 @@ function normalizePrototype(root) {
     if (child.isMesh) {
       child.castShadow = true;
       child.receiveShadow = true;
-      child.frustumCulled = true;
+      child.frustumCulled = child.isSkinnedMesh ? false : true;
+      child.geometry?.computeBoundingBox?.();
+      child.geometry?.computeBoundingSphere?.();
     }
   });
   holder.userData.naturalSize = [size.x, size.y, size.z];
@@ -187,6 +189,15 @@ export async function attachImportedModel(group, models, obj) {
     const sz = (obj.d || nat[2]) / Math.max(0.001, nat[2]);
     const sy = Number(obj.scaleY) > 0 ? Number(obj.scaleY) : (sx + sz) / 2;
     inst.scale.set(sx, sy, sz);
+    inst.traverse((child) => {
+      if (child.isMesh) {
+        child.geometry?.computeBoundingBox?.();
+        child.geometry?.computeBoundingSphere?.();
+        if (obj.alwaysVisible === true || child.isSkinnedMesh) {
+          child.frustumCulled = false;
+        }
+      }
+    });
     group.add(inst);
     return true;
   } catch (err) {

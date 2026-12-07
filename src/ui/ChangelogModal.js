@@ -1,7 +1,7 @@
 export const APP_VERSION =
   typeof __APP_VERSION__ !== 'undefined'
     ? __APP_VERSION__
-    : 'v4.50 - Pack Mises à Jour Communauté : PCB Defense, Tank Arena Multi, Assistant CIEL & Démineur';
+    : 'v4.51 - Refonte Éditeur de Map : Surfaces Sol/Plafond, Poignées 8-Axes, Collisions Maillage 3D & Écrans Vidéo Multi';
 
 export const BUILD_TIME_ISO =
   typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : new Date().toISOString();
@@ -20,9 +20,36 @@ export function formatBuildTime(iso = BUILD_TIME_ISO) {
 
 export const CHANGELOG_RELEASES = [
   {
+    version: 'v4.51 — Refonte Éditeur de Map : Surfaces Sol/Plafond, Poignées 8-Axes, Collisions Maillage 3D & Écrans Vidéo Multi',
+    date: '07/12/2026',
+    tag: 'DERNIÈRE MÀJ',
+    items: [
+      {
+        badge: 'SOLS & PLAFONDS',
+        title: 'Surfaces de sol/plafond indépendantes, ouvertures RDC & extérieur réellement à ciel ouvert',
+        desc: 'Nouveau système de surfaces nommées avec matériaux et éclairage dédiés, zones sans sol (trémies/fosses au RDC et aux étages), gestion indépendante des plafonds par étage sans toit parasite à l’extérieur, et redimensionnement précis par 8 poignées indépendantes (gauche, droite, haut, bas et coins).'
+      },
+      {
+        badge: 'PLAN 2D & CULLING',
+        title: 'Déplacement libre du calque plan 2D & correction du Frustum Culling des modèles 3D',
+        desc: 'Le plan 2D importé peut désormais être déplacé librement en X/Z à la souris ou au clavier avec maintien des proportions. Les grands modèles 3D importés calculent leurs bornes réelles (Box3/BoundingSphere) pour ne plus disparaître quand leur centre sort de l’écran, avec option « Toujours visible : OUI / NON ».'
+      },
+      {
+        badge: 'COLLISIONS 3D',
+        title: 'Collisions fidèles au maillage réel des modèles 3D importés (escaliers, mobilier, bâtiments)',
+        desc: 'Nouvelle option « Collision : OUI / NON » dans l’inspecteur générant une grille de collision multi-niveaux directement depuis la géométrie 3D : les escaliers importés sont praticables marche par marche, les arches laissent passer en dessous et les murs irréguliers bloquent avec précision.'
+      },
+      {
+        badge: 'ÉCRANS VIDÉO MULTI',
+        title: 'Écrans vidéo interactifs MP4 & YouTube synchronisés avec son spatial 3D',
+        desc: 'Nouvel objet « Écran vidéo » configurable dans l’éditeur (dimensions, orientation, volume maximal, distance d’atténuation et portée). Tous les joueurs peuvent lancer un MP4 (upload sécurisé) ou un lien YouTube synchronisé en temps réel pour toute la classe avec atténuation sonore selon la distance.'
+      }
+    ]
+  },
+  {
     version: 'v4.50 — Pack Mises à Jour Communauté : PCB Defense, Tank Arena Multi, Assistant CIEL & Démineur',
     date: '03/12/2026',
-    tag: 'DERNIÈRE MÀJ',
+    tag: 'HISTORIQUE',
     items: [
       {
         badge: 'CORRECTIF DÉMINEUR',

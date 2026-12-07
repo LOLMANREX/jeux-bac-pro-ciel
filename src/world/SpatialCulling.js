@@ -522,7 +522,10 @@ export class SpatialCullingEngine {
       detailsVisible: true,
       cullReason: 'none',
       hasOutdoor: false,
-      hasOpening: false
+      hasOpening: false,
+      hasLargeModel: false,
+      minModelFloor: fl,
+      maxModelFloor: fl
     };
     this.chunksMap.set(key, chunk);
     this.chunks.push(chunk);
@@ -540,6 +543,27 @@ export class SpatialCullingEngine {
     node.userData = node.userData || {};
     node.userData.__chunk = chunk;
     return chunk;
+  }
+
+  expandChunkBounds(chunk, box3) {
+    if (!chunk || !box3 || box3.isEmpty()) return false;
+    chunk.box.union(box3);
+    chunk.centerX = (chunk.box.min.x + chunk.box.max.x) * 0.5;
+    chunk.centerY = (chunk.box.min.y + chunk.box.max.y) * 0.5;
+    chunk.centerZ = (chunk.box.min.z + chunk.box.max.z) * 0.5;
+    const bMinFl = Math.floor((chunk.box.min.y + 0.05) / this.floorHeight);
+    const bMaxFl = Math.floor((chunk.box.max.y - 0.05) / this.floorHeight);
+    chunk.minModelFloor = Math.min(chunk.minModelFloor ?? chunk.floor, bMinFl);
+    chunk.maxModelFloor = Math.max(chunk.maxModelFloor ?? chunk.floor, bMaxFl);
+    if (
+      bMaxFl > chunk.floor ||
+      bMinFl < chunk.floor ||
+      box3.max.x - box3.min.x > this.chunkSize * 0.6 ||
+      box3.max.z - box3.min.z > this.chunkSize * 0.6
+    ) {
+      chunk.hasLargeModel = true;
+    }
+    return true;
   }
 
   registerOpaqueWall(seg) {
@@ -833,11 +857,18 @@ export class SpatialCullingEngine {
         continue;
       }
 
+      const floorDist = ch.hasLargeModel
+        ? currentFloor < ch.minModelFloor
+          ? ch.minModelFloor - currentFloor
+          : currentFloor > ch.maxModelFloor
+            ? currentFloor - ch.maxModelFloor
+            : 0
+        : Math.abs(ch.floor - currentFloor);
       if (
         enableFloorCulling &&
         !ch.hasOutdoor &&
         !ch.hasOpening &&
-        Math.abs(ch.floor - currentFloor) >= maxFloorDelta
+        floorDist >= maxFloorDelta
       ) {
         ch.visible = false;
         ch.detailsVisible = false;
@@ -847,10 +878,12 @@ export class SpatialCullingEngine {
         continue;
       }
 
+      const tallModelOverWall = ch.hasLargeModel && ch.box.max.y > (currentFloor + 1) * this.floorHeight + 0.15;
       if (
         enableOcclusion &&
         ch.floor === currentFloor &&
         !ch.hasOutdoor &&
+        !tallModelOverWall &&
         distSq > 4.0 &&
         isChunkOccludedByWalls(camX, camZ, ch, floorWalls)
       ) {

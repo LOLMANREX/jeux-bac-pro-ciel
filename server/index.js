@@ -23,6 +23,38 @@ import {
   SHOP_RARITIES
 } from '../src/world/ShopCatalog.js';
 import { attachWsHub, isCreatorPseudo, isPrivateDebugRoom } from './wsHub.js';
+import { MAX_SCREEN_VIDEO_BYTES } from '../src/core/screenMedia.js';
+
+const SCREEN_MEDIA_FILE_PATTERN = /^[a-f0-9]{16,32}\.mp4$/;
+const SCREEN_MEDIA_MAX_FILES = 40;
+const SCREEN_MEDIA_TTL_MS = 24 * 60 * 60 * 1000;
+const SCREEN_UPLOAD_PER_MINUTE = 4;
+
+function purgeScreenMedia(dir) {
+  let entries = [];
+  try {
+    entries = fs
+      .readdirSync(dir)
+      .filter((f) => SCREEN_MEDIA_FILE_PATTERN.test(f))
+      .map((f) => {
+        const full = path.join(dir, f);
+        return { full, mtime: fs.statSync(full).mtimeMs };
+      })
+      .sort((a, b) => b.mtime - a.mtime);
+  } catch {
+    return;
+  }
+  const now = Date.now();
+  entries.forEach((e, idx) => {
+    if (idx >= SCREEN_MEDIA_MAX_FILES || now - e.mtime > SCREEN_MEDIA_TTL_MS) {
+      try {
+        fs.unlinkSync(e.full);
+      } catch {
+        return;
+      }
+    }
+  });
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -175,6 +207,71 @@ export function createGameServer(options = {}) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     next();
+  });
+
+  const screenMediaDir =
+    options.screenMediaDir !== undefined ? options.screenMediaDir : path.join(__dirname, 'data', 'screen-media');
+  const screenUploadLog = new Map();
+  if (screenMediaDir) {
+    try {
+      fs.mkdirSync(screenMediaDir, { recursive: true });
+      purgeScreenMedia(screenMediaDir);
+    } catch {
+      screenUploadLog.clear();
+    }
+  }
+
+  app.post(
+    '/api/screens/upload',
+    express.raw({ type: ['video/mp4', 'application/octet-stream'], limit: `${Math.ceil(MAX_SCREEN_VIDEO_BYTES / 1048576)}mb` }),
+    (req, res) => {
+      const user = resolveStudentFromRequest(req);
+      if (!user) return res.status(401).json({ ok: false, error: 'Connexion requise' });
+      if (!screenMediaDir) return res.status(503).json({ ok: false, error: 'Stockage vidéo indisponible' });
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        return res.status(400).json({ ok: false, error: 'Fichier vidéo vide ou type non pris en charge' });
+      }
+      if (body.length > MAX_SCREEN_VIDEO_BYTES) {
+        return res.status(413).json({ ok: false, error: 'Vidéo trop volumineuse (96 Mo maximum)' });
+      }
+      if (body.length < 12 || body.toString('latin1', 4, 8) !== 'ftyp') {
+        return res.status(415).json({ ok: false, error: 'Le fichier n’est pas un MP4 valide' });
+      }
+      const now = Date.now();
+      const key = String(user).toLowerCase();
+      const recent = (screenUploadLog.get(key) || []).filter((t) => now - t < 60000);
+      if (recent.length >= SCREEN_UPLOAD_PER_MINUTE) {
+        return res.status(429).json({ ok: false, error: 'Trop d’envois, patientez une minute' });
+      }
+      recent.push(now);
+      screenUploadLog.set(key, recent);
+      const fileId = crypto.randomBytes(12).toString('hex');
+      const target = path.join(screenMediaDir, `${fileId}.mp4`);
+      try {
+        fs.writeFileSync(target, body, { flag: 'wx' });
+      } catch {
+        return res.status(500).json({ ok: false, error: 'Écriture impossible' });
+      }
+      purgeScreenMedia(screenMediaDir);
+      return res.json({ ok: true, url: `/media/screens/${fileId}.mp4`, bytes: body.length });
+    }
+  );
+
+  app.get('/media/screens/:file', (req, res) => {
+    const file = String(req.params.file || '');
+    if (!screenMediaDir || !SCREEN_MEDIA_FILE_PATTERN.test(file)) {
+      return res.status(404).end();
+    }
+    const full = path.join(screenMediaDir, file);
+    if (path.dirname(full) !== path.resolve(screenMediaDir) && path.dirname(full) !== screenMediaDir) {
+      return res.status(404).end();
+    }
+    if (!fs.existsSync(full)) return res.status(404).end();
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.sendFile(path.resolve(full), { acceptRanges: true });
   });
 
   const server = http.createServer(app);
@@ -892,7 +989,7 @@ export function createGameServer(options = {}) {
       })
     );
     app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api') || req.path.startsWith('/ws')) return next();
+      if (req.path.startsWith('/api') || req.path.startsWith('/ws') || req.path.startsWith('/media')) return next();
       setNoCacheHtml(res);
       res.sendFile(path.join(distDir, 'index.html'));
     });

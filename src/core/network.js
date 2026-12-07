@@ -1,3 +1,5 @@
+import { MAX_SCREEN_VIDEO_BYTES } from './screenMedia.js';
+
 export const DEFAULT_ROOM = 'plateau-u300';
 export const AUTH_TOKEN_STORAGE_KEY = 'ciel_auth_token';
 
@@ -428,6 +430,9 @@ export class NetworkClient {
       if (msg.type === 'account_deleted') {
         this.manualClose = true;
       }
+      if (msg.type === 'welcome' || msg.type === 'room_switched') {
+        this.emit('screen_states', { type: 'screen_states', screens: Array.isArray(msg.screens) ? msg.screens : [] });
+      }
       this.emit(msg.type, msg);
     });
 
@@ -658,6 +663,67 @@ export class NetworkClient {
 
   sendChat(text) {
     return this.send({ type: 'chat', text });
+  }
+
+  sendScreenSource(screenId, kind, value, title = '') {
+    const payload = { type: 'screen_set_source', screenId, kind, title };
+    if (kind === 'mp4') payload.url = value;
+    else payload.videoId = value;
+    return this.send(payload);
+  }
+
+  sendScreenControl(screenId, action, time = undefined) {
+    const payload = { type: 'screen_control', screenId, action };
+    if (time !== undefined && Number.isFinite(Number(time))) payload.time = Number(time);
+    return this.send(payload);
+  }
+
+  requestScreenSync() {
+    return this.send({ type: 'screen_sync_request' });
+  }
+
+  uploadScreenVideo(file, onProgress = null) {
+    return new Promise((resolve, reject) => {
+      if (!file || typeof file.size !== 'number') {
+        reject(new Error('Aucun fichier sélectionné'));
+        return;
+      }
+      const isMp4 = file.type === 'video/mp4' || /\.mp4$/i.test(file.name || '');
+      if (!isMp4) {
+        reject(new Error('Seuls les fichiers MP4 sont acceptés'));
+        return;
+      }
+      if (file.size <= 0 || file.size > MAX_SCREEN_VIDEO_BYTES) {
+        reject(new Error(`La vidéo doit faire moins de ${Math.round(MAX_SCREEN_VIDEO_BYTES / 1048576)} Mo`));
+        return;
+      }
+      const token = this.getAuthToken();
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/screens/upload');
+      xhr.setRequestHeader('Content-Type', 'video/mp4');
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        xhr.setRequestHeader('x-auth-token', token);
+      }
+      xhr.upload.onprogress = (ev) => {
+        if (typeof onProgress === 'function' && ev.lengthComputable) onProgress(ev.loaded / ev.total);
+      };
+      xhr.onerror = () => reject(new Error('Envoi impossible : serveur injoignable'));
+      xhr.onload = () => {
+        let data = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch {
+          data = {};
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && data.ok && data.url) {
+          resolve({ url: data.url, bytes: data.bytes });
+        } else {
+          reject(new Error(data.error || `Envoi refusé (${xhr.status})`));
+        }
+      };
+      xhr.send(file);
+    });
   }
 
   sendVoiceState(micEnabled, isSpeaking = false) {

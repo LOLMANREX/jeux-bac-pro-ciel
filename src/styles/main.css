@@ -8465,3 +8465,175 @@ body.jpo-mode .tp3d-float-tag {
     padding: 12px;
   }
 }
+
+.video-screens-css3d {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.vsm-card {
+  width: min(560px, 94vw);
+  max-height: 90dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vsm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.vsm-head h2 {
+  margin: 4px 0 2px;
+  font-size: 1.25rem;
+}
+
+.vsm-audio-info {
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+
+.vsm-now-playing {
+  background: rgba(7, 13, 25, 0.76);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vsm-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+.vsm-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.vsm-badge.live {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+}
+
+.vsm-badge.paused {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+.vsm-author {
+  color: #94a3b8;
+  flex: 1;
+}
+
+.vsm-time {
+  font-family: monospace;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.vsm-video-title {
+  font-weight: 700;
+  font-size: 0.96rem;
+  color: #f8fafc;
+}
+
+.vsm-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vsm-seek-wrap input[type='range'] {
+  width: 100%;
+  accent-color: #22d3ee;
+}
+
+.vsm-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.vsm-tab {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.vsm-tab.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.vsm-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vsm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+
+.vsm-field input {
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(7, 13, 25, 0.85);
+  color: #f8fafc;
+  font-size: 0.88rem;
+}
+
+.vsm-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  overflow: hidden;
+}
+
+.vsm-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #22d3ee, #10b981);
+  transition: width 0.12s ease;
+}
+
+.vsm-feedback {
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 0.82rem;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+}
+
+.vsm-feedback.error {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #fecdd3;
+}

@@ -3,8 +3,11 @@ import { buildLabWorld } from '../world/LabBuilder.js';
 import { MODEL_ACCEPT, buildModelEntryFromFiles } from '../world/ModelImporter.js';
 import {
   CAMPUS_SIZE_PRESETS,
+  CEILING_LIGHT_MODES,
+  CEILING_SURFACE_MATERIALS,
   DEFAULT_CAMPUS_SIZE,
   DEFAULT_FLOOR_HEIGHT,
+  FLOOR_SURFACE_MATERIALS,
   MAP_ITEM_CATEGORIES,
   MAP_ITEM_CATALOG,
   MAX_FLOOR,
@@ -12,7 +15,9 @@ import {
   MAX_MODELS_TOTAL_CHARS,
   MAX_MAP_SIZE,
   MIN_FLOOR,
+  SCREEN_DEFAULTS,
   WALL_MOUNT_SNAP_RADIUS,
+  applyRectHandleResize,
   clampFloor,
   computeEffectiveFloorOpenings,
   computePolygonArea,
@@ -107,6 +112,7 @@ export class MapEditor {
     this.activeFloor = 0;
     this.onionSkinMode = 'below';
     this.floor3dMode = 'upTo';
+    this.surfaceLayerMode = 'all';
     this.wallChainLastPt = null;
     this.minimapDragging = false;
     this.dirty = false;
@@ -143,7 +149,20 @@ export class MapEditor {
       totalZones: 0,
       totalObjects: 0
     };
-    this.underlay = { img: null, opacity: 0.38, scale: 1, name: '' };
+    this.underlay = {
+      img: null,
+      opacity: 0.38,
+      scale: 1,
+      scaleX: 1,
+      scaleZ: 1,
+      x: 0,
+      z: 0,
+      baseW: 26,
+      baseD: 24.4,
+      lockAspect: true,
+      editing: false,
+      name: ''
+    };
 
     this.three = {
       renderer: null,
@@ -230,6 +249,7 @@ export class MapEditor {
                 📐 Importer plan
                 <input type="file" id="me-underlay-file" accept="image/png,image/jpeg,image/webp" class="hidden" />
               </label>
+              <button type="button" id="me-underlay-move" class="me-btn hidden" title="Déplacer et redimensionner la carte importée en 2D">✋ Déplacer plan</button>
               <input type="range" id="me-underlay-opacity" min="0.05" max="0.85" step="0.05" value="0.38" title="Opacité du plan" class="me-slider-mini hidden" />
               <input type="range" id="me-underlay-scale" min="0.1" max="5" step="0.05" value="1" title="Échelle du plan" class="me-slider-mini hidden" />
               <button type="button" id="me-underlay-clear" class="me-btn me-btn-danger hidden" title="Retirer l'image de fond">✕</button>
@@ -255,9 +275,19 @@ export class MapEditor {
           <div class="me-floor-pills" id="me-floor-pills"></div>
           <button type="button" id="me-btn-add-floor" class="me-btn" title="Ajouter un étage supérieur (+1 jusqu'à +${MAX_FLOOR})">+ Ajouter un étage</button>
           <button type="button" id="me-btn-add-basement" class="me-btn" title="Ajouter un Sous-sol (-1 / -2)">+ Sous-sol</button>
-          <label class="me-check-pill" title="Dalle complète sur cet étage (décocher pour mezzanine partielle)">
+          <label class="me-check-pill" title="Dalle complète sur cet étage (décocher pour surfaces personnalisées ou mezzanine)">
             <input type="checkbox" id="me-chk-full-slab" checked /> Dalle complète
           </label>
+          <select id="me-floor-ceiling-mode" class="me-select me-select-compact" title="Gestion du plafond sur cet étage">
+            <option value="custom">☁️ Plafond : Zones définies</option>
+            <option value="auto">☁️ Plafond : Auto (tout l'étage)</option>
+            <option value="none">☀️ Sans plafond</option>
+          </select>
+          <div class="me-surface-layer" id="me-surface-layer" title="Filtrer l'affichage et la sélection 2D des sols et plafonds">
+            <button type="button" class="me-layer-btn active" data-layer="all">Tout</button>
+            <button type="button" class="me-layer-btn" data-layer="floor">Sols</button>
+            <button type="button" class="me-layer-btn" data-layer="ceiling">Plafonds</button>
+          </div>
           <button type="button" id="me-btn-onion" class="me-btn active" title="Calque Fantôme (Onion Skinning) pour aligner murs et escaliers">👻 Fantôme : Dessous</button>
           <button type="button" id="me-btn-dup-floor" class="me-btn" title="Copier les murs porteurs et zones vers l'étage supérieur">📋 Dupliquer structure → +1</button>
           <span class="me-floor-bar-label">Étage entier :</span>
@@ -361,6 +391,7 @@ export class MapEditor {
       btnUndo: this.container.querySelector('#me-btn-undo'),
       btnRedo: this.container.querySelector('#me-btn-redo'),
       underlayFile: this.container.querySelector('#me-underlay-file'),
+      underlayMove: this.container.querySelector('#me-underlay-move'),
       underlayOpacity: this.container.querySelector('#me-underlay-opacity'),
       underlayScale: this.container.querySelector('#me-underlay-scale'),
       underlayClear: this.container.querySelector('#me-underlay-clear'),
@@ -373,6 +404,8 @@ export class MapEditor {
       btnAddFloor: this.container.querySelector('#me-btn-add-floor'),
       btnAddBasement: this.container.querySelector('#me-btn-add-basement'),
       chkFullSlab: this.container.querySelector('#me-chk-full-slab'),
+      floorCeilingMode: this.container.querySelector('#me-floor-ceiling-mode'),
+      surfaceLayer: this.container.querySelector('#me-surface-layer'),
       btnOnion: this.container.querySelector('#me-btn-onion'),
       btnDupFloor: this.container.querySelector('#me-btn-dup-floor'),
       btnSelFloor: this.container.querySelector('#me-btn-sel-floor'),
@@ -536,6 +569,36 @@ export class MapEditor {
       this._schedule3DRebuild(true);
     });
 
+    this.els.floorCeilingMode?.addEventListener('change', () => {
+      const val = this.els.floorCeilingMode.value;
+      this._pushUndo();
+      const flMeta = this._ensureFloorExists(this.activeFloor);
+      if (val === 'none') {
+        flMeta.hasCeiling = false;
+        flMeta.ceilingMode = 'auto';
+      } else if (val === 'custom') {
+        flMeta.hasCeiling = true;
+        flMeta.ceilingMode = 'custom';
+      } else {
+        flMeta.hasCeiling = true;
+        flMeta.ceilingMode = 'auto';
+      }
+      this._markDirty();
+      this.draw2D();
+      this._schedule3DRebuild(true);
+    });
+
+    this.els.surfaceLayer?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-layer]');
+      if (!btn) return;
+      const nextLayer = btn.dataset.layer || 'all';
+      this.surfaceLayerMode = ['all', 'floor', 'ceiling'].includes(nextLayer) ? nextLayer : 'all';
+      for (const b of this.els.surfaceLayer.querySelectorAll('button[data-layer]')) {
+        b.classList.toggle('active', b.dataset.layer === this.surfaceLayerMode);
+      }
+      this.draw2D();
+    });
+
     this.els.btnOnion.addEventListener('click', () => this._cycleOnionSkin());
     this.els.btnDupFloor.addEventListener('click', () => this._duplicateActiveFloor());
     this.els.btnSelFloor.addEventListener('click', () => this._selectActiveFloorContents());
@@ -566,13 +629,33 @@ export class MapEditor {
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
+          const b = this.mapData.bounds;
+          const iw = Math.max(1, img.width);
+          const ih = Math.max(1, img.height);
+          const fit = Math.min(b.width / iw, b.depth / ih);
           this.underlay.img = img;
           this.underlay.name = file.name;
+          this.underlay.baseW = Number((iw * fit).toFixed(2));
+          this.underlay.baseD = Number((ih * fit).toFixed(2));
+          this.underlay.scale = 1;
+          this.underlay.scaleX = 1;
+          this.underlay.scaleZ = 1;
+          this.underlay.x = Number(((b.minX + b.maxX) * 0.5).toFixed(2));
+          this.underlay.z = Number(((b.minZ + b.maxZ) * 0.5).toFixed(2));
+          this.underlay.lockAspect = true;
+          this.underlay.editing = true;
+          this.els.underlayScale.value = '1';
+          this.els.underlayMove.classList.remove('hidden');
+          this.els.underlayMove.classList.add('active');
           this.els.underlayOpacity.classList.remove('hidden');
           this.els.underlayScale.classList.remove('hidden');
           this.els.underlayClear.classList.remove('hidden');
+          this.selected = null;
+          this.multiSelected = [];
+          this.setTool('select', null);
+          this._renderInspector();
           this.draw2D();
-          this.showToast(`📐 Plan de référence "${file.name}" chargé sous la grille`, 'info');
+          this.showToast(`📐 Plan "${file.name}" chargé — glissez ou utilisez les poignées pour le positionner`, 'info');
         };
         img.src = reader.result;
       };
@@ -580,20 +663,42 @@ export class MapEditor {
       e.target.value = '';
     });
 
+    this.els.underlayMove.addEventListener('click', () => {
+      if (!this.underlay.img) return;
+      this.underlay.editing = !this.underlay.editing;
+      this.els.underlayMove.classList.toggle('active', this.underlay.editing);
+      if (this.underlay.editing) {
+        this.selected = null;
+        this.multiSelected = [];
+        this.setTool('select', null);
+      }
+      this._renderInspector();
+      this.draw2D();
+    });
+
     this.els.underlayOpacity.addEventListener('input', () => {
       this.underlay.opacity = Number(this.els.underlayOpacity.value) || 0.35;
       this.draw2D();
+      if (this.underlay.editing) this._renderInspector();
     });
     this.els.underlayScale.addEventListener('input', () => {
-      this.underlay.scale = Number(this.els.underlayScale.value) || 1;
+      const s = Math.max(0.05, Number(this.els.underlayScale.value) || 1);
+      this.underlay.scale = s;
+      this.underlay.scaleX = s;
+      this.underlay.scaleZ = s;
       this.draw2D();
+      if (this.underlay.editing) this._renderInspector();
     });
     this.els.underlayClear.addEventListener('click', () => {
       this.underlay.img = null;
       this.underlay.name = '';
+      this.underlay.editing = false;
+      this.els.underlayMove.classList.add('hidden');
+      this.els.underlayMove.classList.remove('active');
       this.els.underlayOpacity.classList.add('hidden');
       this.els.underlayScale.classList.add('hidden');
       this.els.underlayClear.classList.add('hidden');
+      this._renderInspector();
       this.draw2D();
     });
 
@@ -777,7 +882,12 @@ export class MapEditor {
         if (this.multiSelected.length > 1) this._deleteMultiSelected();
         else this.deleteSelected();
       } else if (e.code === 'Escape') {
-        if (this.polyDraft) {
+        if (this.underlay.editing) {
+          this.underlay.editing = false;
+          this.els.underlayMove?.classList.remove('active');
+          this._renderInspector();
+          this.draw2D();
+        } else if (this.polyDraft) {
           this.polyDraft = null;
           this.draw2D();
           this.showToast('Tracé polygonal annulé', 'info');
@@ -1009,10 +1119,16 @@ export class MapEditor {
   _ensureFloorExists(fl) {
     const idx = clampFloor(fl);
     if (!Array.isArray(this.mapData.floors)) {
-      this.mapData.floors = [{ index: 0, label: 'RDC (0)', hasFullSlab: true }];
+      this.mapData.floors = [{ index: 0, label: 'RDC (0)', hasFullSlab: true, hasCeiling: true, ceilingMode: 'auto' }];
     }
     if (!this.mapData.floors.some((f) => f.index === idx)) {
-      this.mapData.floors.push({ index: idx, label: formatFloorLabel(idx), hasFullSlab: true });
+      this.mapData.floors.push({
+        index: idx,
+        label: formatFloorLabel(idx),
+        hasFullSlab: idx <= 0,
+        hasCeiling: true,
+        ceilingMode: idx > 0 ? 'custom' : 'auto'
+      });
       this.mapData.floors.sort((a, b) => a.index - b.index);
     }
     return this.mapData.floors.find((f) => f.index === idx);
@@ -1043,6 +1159,16 @@ export class MapEditor {
     const activeMeta = floors.find((f) => f.index === this.activeFloor);
     if (this.els.chkFullSlab) {
       this.els.chkFullSlab.checked = activeMeta ? activeMeta.hasFullSlab !== false : true;
+    }
+    if (this.els.floorCeilingMode) {
+      const mode = !activeMeta
+        ? 'auto'
+        : activeMeta.hasCeiling === false
+          ? 'none'
+          : activeMeta.ceilingMode === 'custom'
+            ? 'custom'
+            : 'auto';
+      this.els.floorCeilingMode.value = mode;
     }
     if (this.els.btnOnion) {
       const labels = {
@@ -1414,7 +1540,7 @@ export class MapEditor {
           ? 'Glissez ou cliquez en continu pour chaîner les murs (Échap : finir)'
           : cat?.isZonePolygon
             ? 'Cliquez pour poser les sommets • 1er point / Double-clic / Entrée : Fermer • Échap : Annuler'
-            : cat?.isZone
+            : cat?.isZone || cat?.isSurface
               ? 'Glissez un rectangle sur la carte (dimensions en m affichées en direct)'
               : cat?.isStair
                 ? 'Cliquez pour placer l’escalier + trémie auto N+1'
@@ -1616,6 +1742,9 @@ export class MapEditor {
     if (this.selected.kind === 'zone') {
       return this.mapData.zones.find((z) => z.id === this.selected.id) || null;
     }
+    if (this.selected.kind === 'surface') {
+      return (this.mapData.surfaces || []).find((sf) => sf.id === this.selected.id) || null;
+    }
     return null;
   }
 
@@ -1641,10 +1770,112 @@ export class MapEditor {
     if (ref.kind === 'object') return this.mapData.objects.find((o) => o.id === ref.id) || null;
     if (ref.kind === 'wall') return this.mapData.walls.find((w) => w.id === ref.id) || null;
     if (ref.kind === 'zone') return this.mapData.zones.find((z) => z.id === ref.id) || null;
+    if (ref.kind === 'surface') return (this.mapData.surfaces || []).find((sf) => sf.id === ref.id) || null;
     return null;
   }
 
+  _getUnderlayRect() {
+    const u = this.underlay;
+    const w = Math.max(0.5, (u.baseW || 26) * (u.scaleX || u.scale || 1));
+    const d = Math.max(0.5, (u.baseD || 24.4) * (u.scaleZ || u.scale || 1));
+    const cx = Number(u.x) || 0;
+    const cz = Number(u.z) || 0;
+    return {
+      minX: cx - w * 0.5,
+      maxX: cx + w * 0.5,
+      minZ: cz - d * 0.5,
+      maxZ: cz + d * 0.5,
+      w,
+      d,
+      cx,
+      cz
+    };
+  }
+
+  _getRectHandles(minX, maxX, minZ, maxZ) {
+    const midX = (minX + maxX) * 0.5;
+    const midZ = (minZ + maxZ) * 0.5;
+    return [
+      { id: 'nw', x: minX, z: minZ, cursor: 'nwse-resize' },
+      { id: 'n', x: midX, z: minZ, cursor: 'ns-resize' },
+      { id: 'ne', x: maxX, z: minZ, cursor: 'nesw-resize' },
+      { id: 'e', x: maxX, z: midZ, cursor: 'ew-resize' },
+      { id: 'se', x: maxX, z: maxZ, cursor: 'nwse-resize' },
+      { id: 's', x: midX, z: maxZ, cursor: 'ns-resize' },
+      { id: 'sw', x: minX, z: maxZ, cursor: 'nesw-resize' },
+      { id: 'w', x: minX, z: midZ, cursor: 'ew-resize' }
+    ];
+  }
+
+  _hitTestRectHandles(wx, wz, minX, maxX, minZ, maxZ) {
+    const tol = 14 / this.cam2d.zoom;
+    const handles = this._getRectHandles(minX, maxX, minZ, maxZ);
+    for (const h of handles) {
+      if (Math.hypot(wx - h.x, wz - h.z) <= tol) {
+        return h;
+      }
+    }
+    return null;
+  }
+
+  _drawRectSelectionOverlay(ctx, minX, maxX, minZ, maxZ, accentColor = '#facc15') {
+    const [sx1, sz1] = this._worldToScreen(minX, minZ);
+    const [sx2, sz2] = this._worldToScreen(maxX, maxZ);
+    ctx.save();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([]);
+    ctx.strokeRect(sx1, sz1, sx2 - sx1, sz2 - sz1);
+    const rw = Math.abs(maxX - minX);
+    const rd = Math.abs(maxZ - minZ);
+    if (sx2 - sx1 >= 44) {
+      const lblW = `${rw.toFixed(2)} m`;
+      ctx.font = 'bold 11px monospace';
+      const tw = ctx.measureText(lblW).width + 10;
+      const mx = (sx1 + sx2) * 0.5;
+      ctx.fillStyle = 'rgba(7, 13, 25, 0.9)';
+      ctx.fillRect(mx - tw * 0.5, sz1 - 24, tw, 17);
+      ctx.fillStyle = accentColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lblW, mx, sz1 - 15.5);
+    }
+    if (sz2 - sz1 >= 44) {
+      const lblD = `${rd.toFixed(2)} m`;
+      ctx.font = 'bold 11px monospace';
+      const td = ctx.measureText(lblD).width + 10;
+      const mz = (sz1 + sz2) * 0.5;
+      ctx.fillStyle = 'rgba(7, 13, 25, 0.9)';
+      ctx.fillRect(sx1 - td - 10, mz - 8.5, td, 17);
+      ctx.fillStyle = accentColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lblD, sx1 - td * 0.5 - 10, mz);
+    }
+    const handles = this._getRectHandles(minX, maxX, minZ, maxZ);
+    for (const h of handles) {
+      const [hx, hz] = this._worldToScreen(h.x, h.z);
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(hx - 5, hz - 5, 10, 10);
+      ctx.strokeRect(hx - 5, hz - 5, 10, 10);
+    }
+    ctx.restore();
+  }
+
   _hitTest2D(wx, wz) {
+    if (this.underlay.editing && this.underlay.img) {
+      const ur = this._getUnderlayRect();
+      const uh = this._hitTestRectHandles(wx, wz, ur.minX, ur.maxX, ur.minZ, ur.maxZ);
+      if (uh) {
+        return { kind: 'handle_rect', targetKind: 'underlay', handle: uh.id, cursor: uh.cursor, entity: this.underlay };
+      }
+      if (wx >= ur.minX && wx <= ur.maxX && wz >= ur.minZ && wz <= ur.maxZ) {
+        return { kind: 'underlay', entity: this.underlay };
+      }
+    }
+
     const sel = this._getSelectedEntity();
     const curFloor = this.activeFloor;
     if (sel && clampFloor(sel.floor ?? 0) === curFloor && this.selected.kind === 'object') {
@@ -1661,6 +1892,11 @@ export class MapEditor {
       const tol = 14 / this.cam2d.zoom;
       if (Math.hypot(wx - sel.x1, wz - sel.z1) <= tol) return { kind: 'handle_wall_p1', entity: sel };
       if (Math.hypot(wx - sel.x2, wz - sel.z2) <= tol) return { kind: 'handle_wall_p2', entity: sel };
+    } else if (sel && clampFloor(sel.floor ?? 0) === curFloor && this.selected.kind === 'surface') {
+      const sh = this._hitTestRectHandles(wx, wz, sel.minX, sel.maxX, sel.minZ, sel.maxZ);
+      if (sh) {
+        return { kind: 'handle_rect', targetKind: 'surface', handle: sh.id, cursor: sh.cursor, entity: sel };
+      }
     } else if (sel && clampFloor(sel.floor ?? 0) === curFloor && this.selected.kind === 'zone') {
       const tol = 14 / this.cam2d.zoom;
       if (Array.isArray(sel.points) && sel.points.length >= 3) {
@@ -1671,10 +1907,36 @@ export class MapEditor {
           }
         }
       } else {
-        const cx = sel.x + sel.w / 2;
-        const cz = sel.z + sel.d / 2;
-        if (Math.hypot(wx - cx, wz - cz) <= tol) return { kind: 'handle_zone_br', entity: sel };
+        const zh = this._hitTestRectHandles(
+          wx,
+          wz,
+          sel.x - sel.w * 0.5,
+          sel.x + sel.w * 0.5,
+          sel.z - sel.d * 0.5,
+          sel.z + sel.d * 0.5
+        );
+        if (zh) {
+          return { kind: 'handle_rect', targetKind: 'zone', handle: zh.id, cursor: zh.cursor, entity: sel };
+        }
       }
+    }
+
+    const surfaces = Array.isArray(this.mapData.surfaces) ? this.mapData.surfaces : [];
+    const hitSurface = (kindFilter) => {
+      for (let i = surfaces.length - 1; i >= 0; i--) {
+        const sf = surfaces[i];
+        if (clampFloor(sf.floor ?? 0) !== curFloor) continue;
+        if (kindFilter && sf.kind !== kindFilter) continue;
+        if (wx >= sf.minX && wx <= sf.maxX && wz >= sf.minZ && wz <= sf.maxZ) {
+          return { kind: 'surface', id: sf.id, entity: sf };
+        }
+      }
+      return null;
+    };
+
+    if (this.surfaceLayerMode === 'ceiling') {
+      const cHit = hitSurface('ceiling');
+      if (cHit) return cHit;
     }
 
     for (let i = this.mapData.objects.length - 1; i >= 0; i--) {
@@ -1692,6 +1954,15 @@ export class MapEditor {
       if (pointToSegDist(wx, wz, w.x1, w.z1, w.x2, w.z2) <= wallTol) {
         return { kind: 'wall', id: w.id, entity: w };
       }
+    }
+
+    if (this.surfaceLayerMode === 'all') {
+      const cHit = hitSurface('ceiling');
+      if (cHit) return cHit;
+    }
+    if (this.surfaceLayerMode !== 'ceiling') {
+      const fHit = hitSurface('floor');
+      if (fHit) return fHit;
     }
 
     for (let i = this.mapData.zones.length - 1; i >= 0; i--) {
@@ -1807,6 +2078,20 @@ export class MapEditor {
           this.draw2D();
           return;
         }
+        if (cat?.isSurface) {
+          this.dragState = {
+            mode: 'draw_surface',
+            type: this.activeCatalogType,
+            x1: cx,
+            z1: cz,
+            x2: cx,
+            z2: cz,
+            startSx: sx,
+            startSy: sy
+          };
+          this.draw2D();
+          return;
+        }
         if (cat?.isZone) {
           this.dragState = {
             mode: 'draw_zone',
@@ -1854,9 +2139,43 @@ export class MapEditor {
         this.dragState = { mode: hit.kind, entity: hit.entity };
         return;
       }
-      if (hit.kind === 'handle_zone_br') {
-        this._pushUndo();
-        this.dragState = { mode: 'resize_zone', entity: hit.entity };
+      if (hit.kind === 'handle_rect') {
+        if (hit.targetKind !== 'underlay') this._pushUndo();
+        const origRect =
+          hit.targetKind === 'underlay'
+            ? this._getUnderlayRect()
+            : hit.targetKind === 'surface'
+              ? {
+                  minX: hit.entity.minX,
+                  maxX: hit.entity.maxX,
+                  minZ: hit.entity.minZ,
+                  maxZ: hit.entity.maxZ
+                }
+              : {
+                  minX: hit.entity.x - hit.entity.w * 0.5,
+                  maxX: hit.entity.x + hit.entity.w * 0.5,
+                  minZ: hit.entity.z - hit.entity.d * 0.5,
+                  maxZ: hit.entity.z + hit.entity.d * 0.5
+                };
+        this.dragState = {
+          mode: 'resize_rect',
+          targetKind: hit.targetKind,
+          handle: hit.handle,
+          entity: hit.entity,
+          origRect,
+          origScaleX: this.underlay.scaleX || this.underlay.scale || 1,
+          origScaleZ: this.underlay.scaleZ || this.underlay.scale || 1
+        };
+        return;
+      }
+      if (hit.kind === 'underlay') {
+        this.dragState = {
+          mode: 'move_underlay',
+          startWx: wx,
+          startWz: wz,
+          origX: this.underlay.x,
+          origZ: this.underlay.z
+        };
         return;
       }
       if (hit.kind === 'handle_zone_vertex') {
@@ -1873,6 +2192,15 @@ export class MapEditor {
           if (!item) continue;
           if (ref.kind === 'wall') {
             snapshots.push({ kind: 'wall', entity: item, ox1: item.x1, oz1: item.z1, ox2: item.x2, oz2: item.z2 });
+          } else if (ref.kind === 'surface') {
+            snapshots.push({
+              kind: 'surface',
+              entity: item,
+              ominX: item.minX,
+              omaxX: item.maxX,
+              ominZ: item.minZ,
+              omaxZ: item.maxZ
+            });
           } else {
             snapshots.push({
               kind: ref.kind,
@@ -1908,6 +2236,19 @@ export class MapEditor {
           oz1: hit.entity.z1,
           ox2: hit.entity.x2,
           oz2: hit.entity.z2,
+          moved: false
+        };
+      } else if (hit.kind === 'surface') {
+        this.dragState = {
+          mode: 'move_entity',
+          kind: 'surface',
+          entity: hit.entity,
+          startWx: wx,
+          startWz: wz,
+          ominX: hit.entity.minX,
+          omaxX: hit.entity.maxX,
+          ominZ: hit.entity.minZ,
+          omaxZ: hit.entity.maxZ,
           moved: false
         };
       } else {
@@ -1958,6 +2299,17 @@ export class MapEditor {
         : `X: ${this.hoverWorld[0].toFixed(2)}m • Z: ${this.hoverWorld[1].toFixed(2)}m • ${zoomTxt}`;
 
       if (!this.dragState) {
+        if (this.toolMode === 'select') {
+          const hoverHit = this._hitTest2D(wx, wz);
+          c.style.cursor =
+            hoverHit?.kind === 'handle_rect'
+              ? hoverHit.cursor
+              : hoverHit?.kind === 'underlay'
+                ? 'move'
+                : '';
+        } else {
+          c.style.cursor = '';
+        }
         if (this.toolMode === 'place') this.draw2D();
         return;
       }
@@ -1992,6 +2344,16 @@ export class MapEditor {
             s.entity.z1 = Number((s.oz1 + sdz).toFixed(2));
             s.entity.x2 = Number((s.ox2 + sdx).toFixed(2));
             s.entity.z2 = Number((s.oz2 + sdz).toFixed(2));
+          } else if (s.kind === 'surface') {
+            const b = this.mapData.bounds;
+            const sw = s.omaxX - s.ominX;
+            const sd = s.omaxZ - s.ominZ;
+            const nMinX = Math.max(b.minX, Math.min(b.maxX - sw, s.ominX + sdx));
+            const nMinZ = Math.max(b.minZ, Math.min(b.maxZ - sd, s.ominZ + sdz));
+            s.entity.minX = Number(nMinX.toFixed(2));
+            s.entity.maxX = Number((nMinX + sw).toFixed(2));
+            s.entity.minZ = Number(nMinZ.toFixed(2));
+            s.entity.maxZ = Number((nMinZ + sd).toFixed(2));
           } else {
             const [nx, nz] = this._clampToBounds(s.ox + sdx, s.oz + sdz);
             s.entity.x = Number(nx.toFixed(2));
@@ -2011,7 +2373,7 @@ export class MapEditor {
         return;
       }
 
-      if (d.mode === 'draw_wall' || d.mode === 'draw_zone' || d.mode === 'draw_room') {
+      if (d.mode === 'draw_wall' || d.mode === 'draw_zone' || d.mode === 'draw_room' || d.mode === 'draw_surface') {
         const [ex, ez] =
           d.mode === 'draw_wall'
             ? this._snapToWallEndpoint(wx, wz, altDown)
@@ -2030,11 +2392,33 @@ export class MapEditor {
         return;
       }
 
+      if (d.mode === 'move_underlay') {
+        const dx = wx - d.startWx;
+        const dz = wz - d.startWz;
+        this.underlay.x = Number((d.origX + dx).toFixed(2));
+        this.underlay.z = Number((d.origZ + dz).toFixed(2));
+        this._renderInspector();
+        this.draw2D();
+        return;
+      }
+
       if (d.mode === 'move_entity') {
         const dx = wx - d.startWx;
         const dz = wz - d.startWz;
         if (Math.hypot(dx, dz) > 0.05) d.moved = true;
-        if (d.kind === 'zone' && Array.isArray(d.origPoints) && d.origPoints.length >= 3) {
+        if (d.kind === 'surface') {
+          const b = this.mapData.bounds;
+          const sw = d.omaxX - d.ominX;
+          const sd = d.omaxZ - d.ominZ;
+          const sdx = this._snapVal(d.ominX + dx) - d.ominX;
+          const sdz = this._snapVal(d.ominZ + dz) - d.ominZ;
+          const nMinX = Math.max(b.minX, Math.min(b.maxX - sw, d.ominX + sdx));
+          const nMinZ = Math.max(b.minZ, Math.min(b.maxZ - sd, d.ominZ + sdz));
+          d.entity.minX = Number(nMinX.toFixed(2));
+          d.entity.maxX = Number((nMinX + sw).toFixed(2));
+          d.entity.minZ = Number(nMinZ.toFixed(2));
+          d.entity.maxZ = Number((nMinZ + sd).toFixed(2));
+        } else if (d.kind === 'zone' && Array.isArray(d.origPoints) && d.origPoints.length >= 3) {
           const b = this.mapData.bounds;
           let minDx = -Infinity;
           let maxDx = Infinity;
@@ -2122,12 +2506,69 @@ export class MapEditor {
         return;
       }
 
-      if (d.mode === 'resize_zone') {
+      if (d.mode === 'resize_rect') {
+        if (d.targetKind === 'underlay') {
+          const u = this.underlay;
+          const o = d.origRect;
+          const origW = Math.max(0.5, o.maxX - o.minX);
+          const origD = Math.max(0.5, o.maxZ - o.minZ);
+          if (u.lockAspect) {
+            const hasW = d.handle.includes('w');
+            const hasE = d.handle.includes('e');
+            const hasN = d.handle.includes('n');
+            const hasS = d.handle.includes('s');
+            const candW = hasW ? o.maxX - wx : hasE ? wx - o.minX : origW;
+            const candD = hasN ? o.maxZ - wz : hasS ? wz - o.minZ : origD;
+            const kw = candW / origW;
+            const kd = candD / origD;
+            let k;
+            if ((hasW || hasE) && (hasN || hasS)) {
+              k = Math.abs(kw - 1) >= Math.abs(kd - 1) ? kw : kd;
+            } else if (hasW || hasE) {
+              k = kw;
+            } else {
+              k = kd;
+            }
+            k = Math.max(0.5 / Math.min(origW, origD), Math.min(40, k));
+            const nw = origW * k;
+            const nd = origD * k;
+            const nMinX = hasW ? o.maxX - nw : hasE ? o.minX : (o.minX + o.maxX) * 0.5 - nw * 0.5;
+            const nMinZ = hasN ? o.maxZ - nd : hasS ? o.minZ : (o.minZ + o.maxZ) * 0.5 - nd * 0.5;
+            u.x = Number((nMinX + nw * 0.5).toFixed(2));
+            u.z = Number((nMinZ + nd * 0.5).toFixed(2));
+            u.scaleX = Number((nw / Math.max(0.1, u.baseW)).toFixed(4));
+            u.scaleZ = Number((nd / Math.max(0.1, u.baseD)).toFixed(4));
+            u.scale = u.scaleX;
+            this.els.underlayScale.value = String(Math.max(0.1, Math.min(5, u.scale)));
+          } else {
+            const next = applyRectHandleResize(o, d.handle, wx, wz, null, 0.5);
+            const nw = next.maxX - next.minX;
+            const nd = next.maxZ - next.minZ;
+            u.x = Number(((next.minX + next.maxX) * 0.5).toFixed(2));
+            u.z = Number(((next.minZ + next.maxZ) * 0.5).toFixed(2));
+            u.scaleX = Number((nw / Math.max(0.1, u.baseW)).toFixed(4));
+            u.scaleZ = Number((nd / Math.max(0.1, u.baseD)).toFixed(4));
+            u.scale = Number(((u.scaleX + u.scaleZ) * 0.5).toFixed(4));
+            this.els.underlayScale.value = String(Math.max(0.1, Math.min(5, u.scale)));
+          }
+          this._renderInspector();
+          this.draw2D();
+          return;
+        }
         const [px, pz] = this._clampToBounds(this._snapVal(wx), this._snapVal(wz));
-        const nw = Math.max(1.5, Number(((px - d.entity.x) * 2).toFixed(2)));
-        const nd = Math.max(1.5, Number(((pz - d.entity.z) * 2).toFixed(2)));
-        d.entity.w = nw;
-        d.entity.d = nd;
+        const minSpan = d.targetKind === 'surface' ? 0.4 : 0.8;
+        const next = applyRectHandleResize(d.origRect, d.handle, px, pz, this.mapData.bounds, minSpan);
+        if (d.targetKind === 'surface') {
+          d.entity.minX = next.minX;
+          d.entity.maxX = next.maxX;
+          d.entity.minZ = next.minZ;
+          d.entity.maxZ = next.maxZ;
+        } else if (d.targetKind === 'zone') {
+          d.entity.x = Number(((next.minX + next.maxX) * 0.5).toFixed(2));
+          d.entity.z = Number(((next.minZ + next.maxZ) * 0.5).toFixed(2));
+          d.entity.w = Number((next.maxX - next.minX).toFixed(2));
+          d.entity.d = Number((next.maxZ - next.minZ).toFixed(2));
+        }
         this._markDirty();
         this._renderInspector();
         this.draw2D();
@@ -2172,6 +2613,19 @@ export class MapEditor {
         return;
       }
 
+      if (d.mode === 'move_underlay') {
+        this.draw2D();
+        return;
+      }
+
+      if (d.mode === 'resize_rect') {
+        if (d.targetKind !== 'underlay') {
+          this._schedule3DRebuild(true);
+        }
+        this.draw2D();
+        return;
+      }
+
       if (d.mode === 'marquee') {
         if (d.moved) {
           const minX = Math.min(d.startWx, d.curWx);
@@ -2198,6 +2652,16 @@ export class MapEditor {
             if (clampFloor(z.floor ?? 0) !== curFl) continue;
             if (z.x >= minX && z.x <= maxX && z.z >= minZ && z.z <= maxZ) {
               picks.push({ kind: 'zone', id: z.id });
+            }
+          }
+          for (const sf of this.mapData.surfaces || []) {
+            if (clampFloor(sf.floor ?? 0) !== curFl) continue;
+            if (this.surfaceLayerMode === 'floor' && sf.kind !== 'floor') continue;
+            if (this.surfaceLayerMode === 'ceiling' && sf.kind !== 'ceiling') continue;
+            const mx = (sf.minX + sf.maxX) * 0.5;
+            const mz = (sf.minZ + sf.maxZ) * 0.5;
+            if (mx >= minX && mx <= maxX && mz >= minZ && mz <= maxZ) {
+              picks.push({ kind: 'surface', id: sf.id });
             }
           }
           if (picks.length === 1) {
@@ -2342,38 +2806,45 @@ export class MapEditor {
         });
         createdRefs.push({ kind: 'zone', id: zid });
         if (this.roomOpts?.includeFloorSlab) {
-          const sid = `obj-slab-${stamp}`;
-          this.mapData.objects.push({
+          if (!Array.isArray(this.mapData.surfaces)) this.mapData.surfaces = [];
+          const sid = `surf-floor-${stamp}`;
+          this.mapData.surfaces.push({
             id: sid,
-            type: 'floor_slab',
+            kind: 'floor',
+            mode: 'add',
             floor: this.activeFloor,
-            x: cx,
-            z: cz,
-            rotation: 0,
-            w: rw,
-            d: rd,
-            color: '#94a3b8',
-            label: `Dalle ${zCode}`,
-            dialogue: ''
+            name: `Sol ${zCode}`,
+            minX: cMinX,
+            maxX: cMaxX,
+            minZ: cMinZ,
+            maxZ: cMaxZ,
+            material: 'tile',
+            color: '#cbd5e1'
           });
-          createdRefs.push({ kind: 'object', id: sid });
+          createdRefs.push({ kind: 'surface', id: sid });
         }
-        if (this.roomOpts?.includeCeiling && this.activeFloor < MAX_FLOOR) {
-          const ceilFloor = this.activeFloor + 1;
-          this._ensureFloorExists(ceilFloor);
-          const cid = `obj-ceil-${stamp}`;
-          this.mapData.objects.push({
+        if (this.roomOpts?.includeCeiling) {
+          if (!Array.isArray(this.mapData.surfaces)) this.mapData.surfaces = [];
+          const flMeta = this._ensureFloorExists(this.activeFloor);
+          flMeta.hasCeiling = true;
+          flMeta.ceilingMode = 'custom';
+          const cid = `surf-ceil-${stamp}`;
+          this.mapData.surfaces.push({
             id: cid,
-            type: 'floor_slab',
-            floor: ceilFloor,
-            x: cx,
-            z: cz,
-            rotation: 0,
-            w: rw,
-            d: rd,
-            color: '#cbd5e1',
-            label: `Plafond / Toit ${zCode}`,
-            dialogue: ''
+            kind: 'ceiling',
+            mode: 'add',
+            floor: this.activeFloor,
+            name: `Plafond ${zCode}`,
+            minX: cMinX,
+            maxX: cMaxX,
+            minZ: cMinZ,
+            maxZ: cMaxZ,
+            material: 'tile',
+            color: '#e2e8f0',
+            height: 0,
+            lighting: 'panels',
+            lightColor: '#fff7e0',
+            lightIntensity: 1
           });
         }
         this.selected = null;
@@ -2384,6 +2855,70 @@ export class MapEditor {
         this.draw2D();
         this._schedule3DRebuild(true);
         this.showToast(`🏗️ Salle ${rw.toFixed(1)}m × ${rd.toFixed(1)}m générée (${(rw * rd).toFixed(0)} m²)`, 'success');
+        return;
+      }
+
+      if (d.mode === 'draw_surface') {
+        const sCat = d.type ? getCatalogItem(d.type) : null;
+        let minX = Math.min(d.x1, d.x2);
+        let maxX = Math.max(d.x1, d.x2);
+        let minZ = Math.min(d.z1, d.z2);
+        let maxZ = Math.max(d.z1, d.z2);
+        if (maxX - minX < 0.8 || maxZ - minZ < 0.8) {
+          const hw = (sCat?.defaultW || 6) * 0.5;
+          const hd = (sCat?.defaultD || 6) * 0.5;
+          minX = d.x1 - hw;
+          maxX = d.x1 + hw;
+          minZ = d.z1 - hd;
+          maxZ = d.z1 + hd;
+        }
+        const [cMinX, cMinZ] = this._clampToBounds(minX, minZ);
+        const [cMaxX, cMaxZ] = this._clampToBounds(maxX, maxZ);
+        if (cMaxX - cMinX < 0.2 || cMaxZ - cMinZ < 0.2) return;
+        this._pushUndo();
+        if (!Array.isArray(this.mapData.surfaces)) this.mapData.surfaces = [];
+        const kind = sCat?.surfaceKind === 'ceiling' ? 'ceiling' : 'floor';
+        const mode = sCat?.surfaceMode === 'cut' ? 'cut' : 'add';
+        const count = this.mapData.surfaces.length + 1;
+        const sf = {
+          id: `surf-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          kind,
+          mode,
+          floor: this.activeFloor,
+          name:
+            kind === 'ceiling'
+              ? mode === 'cut'
+                ? `Sans plafond ${count}`
+                : `Plafond ${count}`
+              : mode === 'cut'
+                ? `Zone sans sol ${count}`
+                : `Sol ${count}`,
+          minX: Number(cMinX.toFixed(2)),
+          maxX: Number(cMaxX.toFixed(2)),
+          minZ: Number(cMinZ.toFixed(2)),
+          maxZ: Number(cMaxZ.toFixed(2)),
+          material: 'tile',
+          color: sCat?.defaultColor || (kind === 'ceiling' ? '#e2e8f0' : '#cbd5e1')
+        };
+        if (kind === 'ceiling') {
+          sf.height = 0;
+          sf.lighting = mode === 'add' ? 'panels' : 'none';
+          sf.lightColor = '#fff7e0';
+          sf.lightIntensity = 1;
+          if (mode === 'add') {
+            const flMeta = this._ensureFloorExists(this.activeFloor);
+            flMeta.hasCeiling = true;
+            flMeta.ceilingMode = 'custom';
+          }
+        }
+        this.mapData.surfaces.push(sf);
+        this.selected = { kind: 'surface', id: sf.id };
+        this.multiSelected = [];
+        this._markDirty();
+        this._renderFloorBar();
+        this._renderInspector();
+        this.draw2D();
+        this._schedule3DRebuild(true);
         return;
       }
 
@@ -2562,6 +3097,16 @@ export class MapEditor {
         label: cat.shortLabel,
         dialogue: ''
       };
+      if (cat.isScreen) {
+        obj.screenH = SCREEN_DEFAULTS.screenH;
+        obj.elevation = SCREEN_DEFAULTS.elevation;
+        obj.volume = SCREEN_DEFAULTS.volume;
+        obj.refDistance = SCREEN_DEFAULTS.refDistance;
+        obj.maxDistance = SCREEN_DEFAULTS.maxDistance;
+        obj.rolloff = SCREEN_DEFAULTS.rolloff;
+        obj.audioEnabled = SCREEN_DEFAULTS.audioEnabled;
+        obj.screenId = obj.id;
+      }
       if (cat.isCustomModel) {
         const nat = modelEntry.size || [1, 1, 1];
         const maxDim = Math.max(nat[0], nat[1], nat[2]);
@@ -2571,6 +3116,9 @@ export class MapEditor {
         obj.d = Number(Math.max(0.2, nat[2] * s0).toFixed(3));
         obj.scaleY = Number((s0).toFixed(4));
         obj.elevation = 0;
+        obj.collision = false;
+        obj.alwaysVisible = false;
+        obj.collisionCell = 0.25;
         obj.label = String(modelEntry.name).slice(0, 48);
       }
       if (cat.isStair) {
@@ -2606,6 +3154,9 @@ export class MapEditor {
       if (ref.kind === 'wall') {
         sumX += (ent.x1 + ent.x2) * 0.5;
         sumZ += (ent.z1 + ent.z2) * 0.5;
+      } else if (ref.kind === 'surface') {
+        sumX += (ent.minX + ent.maxX) * 0.5;
+        sumZ += (ent.minZ + ent.maxZ) * 0.5;
       } else {
         sumX += ent.x;
         sumZ += ent.z;
@@ -2625,6 +3176,13 @@ export class MapEditor {
         ent.z1 = rz1;
         ent.x2 = rx2;
         ent.z2 = rz2;
+      } else if (ref.kind === 'surface') {
+        const [p1x, p1z] = rotPt(ent.minX, ent.minZ);
+        const [p2x, p2z] = rotPt(ent.maxX, ent.maxZ);
+        ent.minX = Math.min(p1x, p2x);
+        ent.maxX = Math.max(p1x, p2x);
+        ent.minZ = Math.min(p1z, p2z);
+        ent.maxZ = Math.max(p1z, p2z);
       } else {
         const [rx, rz] = rotPt(ent.x, ent.z);
         ent.x = rx;
@@ -2689,6 +3247,16 @@ export class MapEditor {
             : undefined
         });
         this.mapData.zones.push(cloned);
+      } else if (ref.kind === 'surface') {
+        if (!Array.isArray(this.mapData.surfaces)) this.mapData.surfaces = [];
+        Object.assign(cloned, {
+          id,
+          minX: Number((ent.minX + 1.5).toFixed(2)),
+          maxX: Number((ent.maxX + 1.5).toFixed(2)),
+          minZ: Number((ent.minZ + 1.5).toFixed(2)),
+          maxZ: Number((ent.maxZ + 1.5).toFixed(2))
+        });
+        this.mapData.surfaces.push(cloned);
       }
       newRefs.push({ kind: ref.kind, id });
     }
@@ -2705,9 +3273,11 @@ export class MapEditor {
     const objIds = new Set(this.multiSelected.filter((r) => r.kind === 'object').map((r) => r.id));
     const wallIds = new Set(this.multiSelected.filter((r) => r.kind === 'wall').map((r) => r.id));
     const zoneIds = new Set(this.multiSelected.filter((r) => r.kind === 'zone').map((r) => r.id));
+    const surfIds = new Set(this.multiSelected.filter((r) => r.kind === 'surface').map((r) => r.id));
     this.mapData.objects = this.mapData.objects.filter((o) => o.type === 'spawn_point' || !objIds.has(o.id));
     this.mapData.walls = this.mapData.walls.filter((w) => !wallIds.has(w.id));
     this.mapData.zones = this.mapData.zones.filter((z) => !zoneIds.has(z.id));
+    this.mapData.surfaces = (this.mapData.surfaces || []).filter((sf) => !surfIds.has(sf.id));
     this.multiSelected = [];
     this.selected = null;
     this._markDirty();
@@ -2774,6 +3344,18 @@ export class MapEditor {
       };
       this.mapData.zones.push(copy);
       this.selected = { kind: 'zone', id: copy.id };
+    } else if (this.selected.kind === 'surface') {
+      if (!Array.isArray(this.mapData.surfaces)) this.mapData.surfaces = [];
+      const copy = {
+        ...cloneMap(ent),
+        id: `surf-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        minX: Number((ent.minX + 1.5).toFixed(2)),
+        maxX: Number((ent.maxX + 1.5).toFixed(2)),
+        minZ: Number((ent.minZ + 1.5).toFixed(2)),
+        maxZ: Number((ent.maxZ + 1.5).toFixed(2))
+      };
+      this.mapData.surfaces.push(copy);
+      this.selected = { kind: 'surface', id: copy.id };
     }
     this._markDirty();
     this._renderInspector();
@@ -2796,6 +3378,8 @@ export class MapEditor {
       this.mapData.walls = this.mapData.walls.filter((w) => w.id !== this.selected.id);
     } else if (this.selected.kind === 'zone') {
       this.mapData.zones = this.mapData.zones.filter((z) => z.id !== this.selected.id);
+    } else if (this.selected.kind === 'surface') {
+      this.mapData.surfaces = (this.mapData.surfaces || []).filter((sf) => sf.id !== this.selected.id);
     }
     this.selected = null;
     this._markDirty();
@@ -2836,6 +3420,11 @@ export class MapEditor {
         maxX = Math.max(maxX, ent.x1, ent.x2);
         minZ = Math.min(minZ, ent.z1, ent.z2);
         maxZ = Math.max(maxZ, ent.z1, ent.z2);
+      } else if (ref.kind === 'surface') {
+        minX = Math.min(minX, ent.minX);
+        maxX = Math.max(maxX, ent.maxX);
+        minZ = Math.min(minZ, ent.minZ);
+        maxZ = Math.max(maxZ, ent.maxZ);
       } else {
         minX = Math.min(minX, ent.x);
         maxX = Math.max(maxX, ent.x);
@@ -2916,6 +3505,15 @@ export class MapEditor {
           this._syncPolygonZoneMetrics(cloned);
         }
         this.mapData.zones.push(cloned);
+      } else if (item.kind === 'surface') {
+        if (!Array.isArray(this.mapData.surfaces)) this.mapData.surfaces = [];
+        const [nMinX, nMinZ] = this._clampToBounds(cloned.minX + dx, cloned.minZ + dz);
+        const [nMaxX, nMaxZ] = this._clampToBounds(cloned.maxX + dx, cloned.maxZ + dz);
+        cloned.minX = Number(Math.min(nMinX, nMaxX).toFixed(2));
+        cloned.maxX = Number(Math.max(nMinX, nMaxX).toFixed(2));
+        cloned.minZ = Number(Math.min(nMinZ, nMaxZ).toFixed(2));
+        cloned.maxZ = Number(Math.max(nMinZ, nMaxZ).toFixed(2));
+        this.mapData.surfaces.push(cloned);
       }
       pastedRefs.push({ kind: item.kind, id });
     }
@@ -2970,6 +3568,97 @@ export class MapEditor {
       return;
     }
 
+    if (this.underlay.editing && this.underlay.img) {
+      const ur = this._getUnderlayRect();
+      this.els.inspBody.innerHTML = `
+        <div class="me-insp-badge">📐 Calque Plan 2D — ${escapeHtml(this.underlay.name || 'Image')}</div>
+        <div class="me-shortcuts-box">
+          Glissez le plan directement à la souris pour le déplacer en X/Z, ou tirez les 8 poignées pour le redimensionner.
+        </div>
+        <div class="me-grid-2">
+          <label class="me-field"><span>Centre X (m)</span><input type="number" step="0.25" id="me-ul-x" class="me-input" value="${this.underlay.x}" /></label>
+          <label class="me-field"><span>Centre Z (m)</span><input type="number" step="0.25" id="me-ul-z" class="me-input" value="${this.underlay.z}" /></label>
+          <label class="me-field"><span>Largeur (m)</span><input type="number" step="0.25" min="0.5" id="me-ul-w" class="me-input" value="${ur.w.toFixed(2)}" /></label>
+          <label class="me-field"><span>Profondeur (m)</span><input type="number" step="0.25" min="0.5" id="me-ul-d" class="me-input" value="${ur.d.toFixed(2)}" /></label>
+        </div>
+        <div class="me-grid-2">
+          <label class="me-field"><span>Échelle (%)</span><input type="number" step="5" min="5" max="4000" id="me-ul-scale" class="me-input" value="${Math.round((this.underlay.scaleX || 1) * 100)}" /></label>
+          <label class="me-field"><span>Opacité (%)</span><input type="number" step="5" min="5" max="90" id="me-ul-op" class="me-input" value="${Math.round((this.underlay.opacity || 0.38) * 100)}" /></label>
+        </div>
+        <label class="me-check-pill"><input type="checkbox" id="me-ul-aspect" ${this.underlay.lockAspect ? 'checked' : ''} /> Conserver les proportions</label>
+        <div class="me-insp-actions">
+          <button type="button" id="me-ul-center" class="me-btn">⌖ Centrer (0,0)</button>
+          <button type="button" id="me-ul-done" class="me-btn">✓ Terminer</button>
+          <button type="button" id="me-ul-remove" class="me-btn me-btn-danger">✕ Retirer</button>
+        </div>`;
+      this.els.inspBody.querySelector('#me-ul-x').onchange = (e) => {
+        this.underlay.x = Number((Number(e.target.value) || 0).toFixed(2));
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-ul-z').onchange = (e) => {
+        this.underlay.z = Number((Number(e.target.value) || 0).toFixed(2));
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-ul-w').onchange = (e) => {
+        const nw = Math.max(0.5, Number(e.target.value) || ur.w);
+        const sx = nw / Math.max(0.1, this.underlay.baseW);
+        this.underlay.scaleX = Number(sx.toFixed(4));
+        if (this.underlay.lockAspect) {
+          this.underlay.scaleZ = this.underlay.scaleX;
+          this.underlay.scale = this.underlay.scaleX;
+        }
+        this.els.underlayScale.value = String(Math.max(0.1, Math.min(5, this.underlay.scaleX)));
+        this._renderInspector();
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-ul-d').onchange = (e) => {
+        const nd = Math.max(0.5, Number(e.target.value) || ur.d);
+        const sz = nd / Math.max(0.1, this.underlay.baseD);
+        this.underlay.scaleZ = Number(sz.toFixed(4));
+        if (this.underlay.lockAspect) {
+          this.underlay.scaleX = this.underlay.scaleZ;
+          this.underlay.scale = this.underlay.scaleZ;
+        }
+        this.els.underlayScale.value = String(Math.max(0.1, Math.min(5, this.underlay.scaleZ)));
+        this._renderInspector();
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-ul-scale').onchange = (e) => {
+        const k = Math.max(0.05, Math.min(40, (Number(e.target.value) || 100) / 100));
+        this.underlay.scale = k;
+        this.underlay.scaleX = k;
+        this.underlay.scaleZ = k;
+        this.els.underlayScale.value = String(Math.max(0.1, Math.min(5, k)));
+        this._renderInspector();
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-ul-op').onchange = (e) => {
+        const op = Math.max(0.05, Math.min(0.9, (Number(e.target.value) || 38) / 100));
+        this.underlay.opacity = op;
+        this.els.underlayOpacity.value = String(op);
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-ul-aspect').onchange = (e) => {
+        this.underlay.lockAspect = Boolean(e.target.checked);
+      };
+      this.els.inspBody.querySelector('#me-ul-center').onclick = () => {
+        this.underlay.x = 0;
+        this.underlay.z = 0;
+        this._renderInspector();
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-ul-done').onclick = () => {
+        this.underlay.editing = false;
+        this.els.underlayMove?.classList.remove('active');
+        this._renderInspector();
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-ul-remove').onclick = () => {
+        this.els.underlayClear.click();
+      };
+      return;
+    }
+
     const ent = this._getSelectedEntity();
     if (!ent) {
       this.els.inspBody.innerHTML = `
@@ -3004,6 +3693,7 @@ export class MapEditor {
       const isHidingRack = ent.type === 'hiding_rack';
       const isStair = Boolean(cat?.isStair);
       const isModel = Boolean(cat?.isCustomModel);
+      const isScreen = Boolean(cat?.isScreen);
       const modelEntry = isModel ? (this.mapData.models || []).find((m) => m.id === ent.modelId) : null;
       const modelNat = modelEntry?.size || [1, 1, 1];
       const b = this.mapData.bounds;
@@ -3061,7 +3751,63 @@ export class MapEditor {
           <label class="me-field"><span>Échelle (%)</span><input type="number" step="5" min="1" max="100000" id="me-cm-scale" class="me-input" value="${Math.round((ent.w / Math.max(0.001, modelNat[0])) * 100)}" /></label>
           <label class="me-field"><span>Hauteur (×)</span><input type="number" step="0.1" min="0.001" id="me-cm-sy" class="me-input" value="${ent.scaleY ?? 1}" /></label>
           <label class="me-field"><span>Élévation (m)</span><input type="number" step="0.1" id="me-cm-elev" class="me-input" value="${ent.elevation ?? 0}" /></label>
+        </div>
+        <div class="me-insp-section">
+          <div class="me-insp-section-title">Collisions & Visibilité 3D</div>
+          <div class="me-field">
+            <span>Collision (maillage réel)</span>
+            <div class="me-toggle-yn">
+              <button type="button" id="me-cm-col-yes" class="me-yn-btn ${ent.collision === true ? 'active-yes' : ''}">OUI</button>
+              <button type="button" id="me-cm-col-no" class="me-yn-btn ${ent.collision !== true ? 'active-no' : ''}">NON</button>
+            </div>
+          </div>
+          ${
+            ent.collision === true
+              ? `<label class="me-field">
+                  <span>Précision du maillage</span>
+                  <select id="me-cm-cell" class="me-select">
+                    <option value="0.15" ${Number(ent.collisionCell) <= 0.18 ? 'selected' : ''}>Fine (0.15 m — Escaliers)</option>
+                    <option value="0.25" ${!ent.collisionCell || (Number(ent.collisionCell) > 0.18 && Number(ent.collisionCell) < 0.35) ? 'selected' : ''}>Standard (0.25 m)</option>
+                    <option value="0.4" ${Number(ent.collisionCell) >= 0.35 ? 'selected' : ''}>Rapide (0.40 m — Grands bâtiments)</option>
+                  </select>
+                </label>`
+              : ''
+          }
+          <div class="me-field">
+            <span>Toujours visible (sans culling)</span>
+            <div class="me-toggle-yn">
+              <button type="button" id="me-cm-vis-yes" class="me-yn-btn ${ent.alwaysVisible === true ? 'active-yes' : ''}">OUI</button>
+              <button type="button" id="me-cm-vis-no" class="me-yn-btn ${ent.alwaysVisible !== true ? 'active-no' : ''}">NON</button>
+            </div>
+          </div>
         </div>`
+            : ''
+        }
+        ${
+          isScreen
+            ? `<div class="me-insp-section">
+                <div class="me-insp-section-title">Dimensions de l’écran</div>
+                <div class="me-grid-2">
+                  <label class="me-field"><span>Hauteur écran (m)</span><input type="number" step="0.05" min="0.2" max="40" id="me-vs-h" class="me-input" value="${ent.screenH ?? SCREEN_DEFAULTS.screenH}" /></label>
+                  <label class="me-field"><span>Élévation bas (m)</span><input type="number" step="0.1" min="-5" max="60" id="me-vs-elev" class="me-input" value="${ent.elevation ?? SCREEN_DEFAULTS.elevation}" /></label>
+                </div>
+              </div>
+              <div class="me-insp-section">
+                <div class="me-insp-section-title">Son spatial 3D</div>
+                <div class="me-field">
+                  <span>Son activé</span>
+                  <div class="me-toggle-yn">
+                    <button type="button" id="me-vs-aud-yes" class="me-yn-btn ${ent.audioEnabled !== false ? 'active-yes' : ''}">OUI</button>
+                    <button type="button" id="me-vs-aud-no" class="me-yn-btn ${ent.audioEnabled === false ? 'active-no' : ''}">NON (Muet)</button>
+                  </div>
+                </div>
+                <div class="me-grid-2">
+                  <label class="me-field"><span>Volume max (%)</span><input type="number" step="5" min="0" max="100" id="me-vs-vol" class="me-input" value="${Math.round((Number.isFinite(Number(ent.volume)) ? Number(ent.volume) : SCREEN_DEFAULTS.volume) * 100)}" /></label>
+                  <label class="me-field"><span>Intensité attén.</span><input type="number" step="0.1" min="0.2" max="6" id="me-vs-rolloff" class="me-input" value="${ent.rolloff ?? SCREEN_DEFAULTS.rolloff}" /></label>
+                  <label class="me-field"><span>Début baisse (m)</span><input type="number" step="0.5" min="0.5" max="200" id="me-vs-ref" class="me-input" value="${ent.refDistance ?? SCREEN_DEFAULTS.refDistance}" /></label>
+                  <label class="me-field"><span>Inaudible à (m)</span><input type="number" step="1" min="1" max="400" id="me-vs-max" class="me-input" value="${ent.maxDistance ?? SCREEN_DEFAULTS.maxDistance}" /></label>
+                </div>
+              </div>`
             : ''
         }
         <div class="me-grid-2">
@@ -3218,6 +3964,90 @@ export class MapEditor {
           this._renderInspector();
           this.draw2D();
           this._schedule3DRebuild(true);
+        };
+        this.els.inspBody.querySelector('#me-cm-col-yes').onclick = () => {
+          applyModel(() => {
+            ent.collision = true;
+            if (!ent.collisionCell) ent.collisionCell = 0.25;
+          }, true);
+        };
+        this.els.inspBody.querySelector('#me-cm-col-no').onclick = () => {
+          applyModel(() => {
+            ent.collision = false;
+          }, true);
+        };
+        const cellSel = this.els.inspBody.querySelector('#me-cm-cell');
+        if (cellSel) {
+          cellSel.onchange = (e) => {
+            applyModel(() => {
+              ent.collisionCell = Math.max(0.08, Math.min(1, Number(e.target.value) || 0.25));
+            });
+          };
+        }
+        this.els.inspBody.querySelector('#me-cm-vis-yes').onclick = () => {
+          applyModel(() => {
+            ent.alwaysVisible = true;
+          }, true);
+        };
+        this.els.inspBody.querySelector('#me-cm-vis-no').onclick = () => {
+          applyModel(() => {
+            ent.alwaysVisible = false;
+          }, true);
+        };
+      }
+
+      if (isScreen) {
+        const applyScreen = (fn, full = false) => {
+          this._pushUndo();
+          fn();
+          this._markDirty();
+          if (full) this._renderInspector();
+          this.draw2D();
+          this._schedule3DRebuild(true);
+        };
+        this.els.inspBody.querySelector('#me-vs-h').onchange = (e) => {
+          applyScreen(() => {
+            ent.screenH = Number(Math.max(0.2, Math.min(40, Number(e.target.value) || SCREEN_DEFAULTS.screenH)).toFixed(2));
+          });
+        };
+        this.els.inspBody.querySelector('#me-vs-elev').onchange = (e) => {
+          applyScreen(() => {
+            ent.elevation = Number(Math.max(-5, Math.min(60, Number(e.target.value) || 0)).toFixed(2));
+          });
+        };
+        this.els.inspBody.querySelector('#me-vs-aud-yes').onclick = () => {
+          applyScreen(() => {
+            ent.audioEnabled = true;
+          }, true);
+        };
+        this.els.inspBody.querySelector('#me-vs-aud-no').onclick = () => {
+          applyScreen(() => {
+            ent.audioEnabled = false;
+          }, true);
+        };
+        this.els.inspBody.querySelector('#me-vs-vol').onchange = (e) => {
+          applyScreen(() => {
+            ent.volume = Number(Math.max(0, Math.min(1, (Number(e.target.value) || 0) / 100)).toFixed(2));
+          });
+        };
+        this.els.inspBody.querySelector('#me-vs-rolloff').onchange = (e) => {
+          applyScreen(() => {
+            ent.rolloff = Number(Math.max(0.2, Math.min(6, Number(e.target.value) || SCREEN_DEFAULTS.rolloff)).toFixed(2));
+          });
+        };
+        this.els.inspBody.querySelector('#me-vs-ref').onchange = (e) => {
+          applyScreen(() => {
+            ent.refDistance = Number(Math.max(0.5, Math.min(200, Number(e.target.value) || SCREEN_DEFAULTS.refDistance)).toFixed(1));
+            if ((ent.maxDistance || 0) <= ent.refDistance) {
+              ent.maxDistance = Number((ent.refDistance + 1).toFixed(1));
+            }
+          }, true);
+        };
+        this.els.inspBody.querySelector('#me-vs-max').onchange = (e) => {
+          applyScreen(() => {
+            const ref = Number(ent.refDistance) || SCREEN_DEFAULTS.refDistance;
+            ent.maxDistance = Number(Math.max(ref + 0.5, Math.min(400, Number(e.target.value) || SCREEN_DEFAULTS.maxDistance)).toFixed(1));
+          }, true);
         };
       }
 
@@ -3556,6 +4386,229 @@ export class MapEditor {
           this._schedule3DRebuild(true);
         };
       }
+    } else if (this.selected.kind === 'surface') {
+      const b = this.mapData.bounds;
+      const isCeil = ent.kind === 'ceiling';
+      const isCut = ent.mode === 'cut';
+      const sfFl = clampFloor(ent.floor ?? 0);
+      const sw = Number((ent.maxX - ent.minX).toFixed(2));
+      const sd = Number((ent.maxZ - ent.minZ).toFixed(2));
+      const scx = Number(((ent.minX + ent.maxX) * 0.5).toFixed(2));
+      const scz = Number(((ent.minZ + ent.maxZ) * 0.5).toFixed(2));
+      const matList = isCeil ? CEILING_SURFACE_MATERIALS : FLOOR_SURFACE_MATERIALS;
+      const badgeTxt = isCeil
+        ? isCut
+          ? '☀️ Zone sans plafond (Ciel ouvert)'
+          : '☁️ Surface de plafond'
+        : isCut
+          ? '🕳️ Zone sans sol (Ouverture / Fosse)'
+          : '🟫 Surface de sol';
+      this.els.inspBody.innerHTML = `
+        <div class="me-insp-badge">${badgeTxt}</div>
+        <label class="me-field"><span>Nom de la surface</span><input type="text" id="me-sf-name" class="me-input" maxlength="48" value="${escapeHtml(ent.name || '')}" /></label>
+        <div class="me-grid-2">
+          <label class="me-field"><span>Étage</span><select id="me-sf-floor" class="me-select">${this._floorOptionsHtml(sfFl)}</select></label>
+          <label class="me-field">
+            <span>Mode</span>
+            <select id="me-sf-mode" class="me-select">
+              <option value="add" ${!isCut ? 'selected' : ''}>${isCeil ? 'Plafond présent' : 'Sol présent'}</option>
+              <option value="cut" ${isCut ? 'selected' : ''}>${isCeil ? 'Zone sans plafond' : 'Zone sans sol'}</option>
+            </select>
+          </label>
+        </div>
+        ${
+          !isCut
+            ? `<div class="me-grid-2">
+                <label class="me-field">
+                  <span>Matériau</span>
+                  <select id="me-sf-mat" class="me-select">
+                    ${matList.map((m) => `<option value="${m.id}" ${ent.material === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="me-field"><span>Couleur</span><input type="color" id="me-sf-color" class="me-color" value="${escapeHtml(ent.color || matList[0].color)}" /></label>
+              </div>`
+            : ''
+        }
+        ${
+          isCeil && !isCut
+            ? `<div class="me-insp-section">
+                <div class="me-insp-section-title">Hauteur & Éclairage plafond</div>
+                <div class="me-grid-2">
+                  <label class="me-field"><span>Hauteur (0 = auto)</span><input type="number" step="0.1" min="0" max="12" id="me-sf-height" class="me-input" value="${ent.height || 0}" /></label>
+                  <label class="me-field">
+                    <span>Éclairage</span>
+                    <select id="me-sf-lighting" class="me-select">
+                      ${CEILING_LIGHT_MODES.map((m) => `<option value="${m.id}" ${(ent.lighting || 'none') === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}
+                    </select>
+                  </label>
+                  <label class="me-field"><span>Couleur lumière</span><input type="color" id="me-sf-lcol" class="me-color" value="${escapeHtml(ent.lightColor || '#fff7e0')}" /></label>
+                  <label class="me-field"><span>Intensité</span><input type="number" step="0.1" min="0.1" max="4" id="me-sf-lint" class="me-input" value="${ent.lightIntensity ?? 1}" /></label>
+                </div>
+              </div>`
+            : ''
+        }
+        <div class="me-insp-section">
+          <div class="me-insp-section-title">Position & Dimensions (${(sw * sd).toFixed(1)} m²)</div>
+          <div class="me-grid-2">
+            <label class="me-field"><span>Centre X (m)</span><input type="number" step="0.25" id="me-sf-cx" class="me-input" value="${scx}" /></label>
+            <label class="me-field"><span>Centre Z (m)</span><input type="number" step="0.25" id="me-sf-cz" class="me-input" value="${scz}" /></label>
+            <label class="me-field"><span>Largeur (m)</span><input type="number" step="0.25" min="0.4" max="${b.width}" id="me-sf-w" class="me-input" value="${sw}" /></label>
+            <label class="me-field"><span>Profondeur (m)</span><input type="number" step="0.25" min="0.4" max="${b.depth}" id="me-sf-d" class="me-input" value="${sd}" /></label>
+            <label class="me-field"><span>Bord Gauche (Min X)</span><input type="number" step="0.25" id="me-sf-minx" class="me-input" value="${ent.minX}" /></label>
+            <label class="me-field"><span>Bord Droite (Max X)</span><input type="number" step="0.25" id="me-sf-maxx" class="me-input" value="${ent.maxX}" /></label>
+            <label class="me-field"><span>Bord Haut (Min Z)</span><input type="number" step="0.25" id="me-sf-minz" class="me-input" value="${ent.minZ}" /></label>
+            <label class="me-field"><span>Bord Bas (Max Z)</span><input type="number" step="0.25" id="me-sf-maxz" class="me-input" value="${ent.maxZ}" /></label>
+          </div>
+        </div>
+        <div class="me-insp-actions">
+          <button type="button" id="me-insp-copy" class="me-btn">📄 Copier</button>
+          <button type="button" id="me-insp-up" class="me-btn">⬆️ → Étage +1</button>
+          <button type="button" id="me-insp-dup" class="me-btn">📋 Dupliquer</button>
+          <button type="button" id="me-insp-del" class="me-btn me-btn-danger">🗑️ Supprimer</button>
+        </div>`;
+
+      this.els.inspBody.querySelector('#me-sf-name').oninput = (e) => {
+        ent.name = e.target.value.slice(0, 48);
+        this._markDirty();
+        this.draw2D();
+      };
+      this.els.inspBody.querySelector('#me-sf-floor').onchange = (e) => {
+        this._pushUndo();
+        const nf = clampFloor(e.target.value);
+        ent.floor = nf;
+        this._ensureFloorExists(nf);
+        const ref = { kind: 'surface', id: ent.id };
+        this._setActiveFloor(nf);
+        this.selected = ref;
+        this._markDirty();
+        this._renderInspector();
+        this.draw2D();
+        this._schedule3DRebuild(true);
+      };
+      this.els.inspBody.querySelector('#me-sf-mode').onchange = (e) => {
+        this._pushUndo();
+        ent.mode = e.target.value === 'cut' ? 'cut' : 'add';
+        if (isCeil && ent.mode === 'add') {
+          const fm = this._ensureFloorExists(sfFl);
+          fm.hasCeiling = true;
+          fm.ceilingMode = 'custom';
+        }
+        this._markDirty();
+        this._renderFloorBar();
+        this._renderInspector();
+        this.draw2D();
+        this._schedule3DRebuild(true);
+      };
+      if (!isCut) {
+        this.els.inspBody.querySelector('#me-sf-mat').onchange = (e) => {
+          this._pushUndo();
+          const def = matList.find((m) => m.id === e.target.value) || matList[0];
+          ent.material = def.id;
+          ent.color = def.color;
+          this._markDirty();
+          this._renderInspector();
+          this.draw2D();
+          this._schedule3DRebuild(true);
+        };
+        this.els.inspBody.querySelector('#me-sf-color').oninput = (e) => {
+          ent.color = e.target.value;
+          this._markDirty();
+          this.draw2D();
+          this._schedule3DRebuild();
+        };
+      }
+      if (isCeil && !isCut) {
+        this.els.inspBody.querySelector('#me-sf-height').onchange = (e) => {
+          this._pushUndo();
+          ent.height = Number(Math.max(0, Math.min(12, Number(e.target.value) || 0)).toFixed(2));
+          this._markDirty();
+          this._schedule3DRebuild(true);
+        };
+        this.els.inspBody.querySelector('#me-sf-lighting').onchange = (e) => {
+          this._pushUndo();
+          ent.lighting = e.target.value;
+          this._markDirty();
+          this.draw2D();
+          this._schedule3DRebuild(true);
+        };
+        this.els.inspBody.querySelector('#me-sf-lcol').oninput = (e) => {
+          ent.lightColor = e.target.value;
+          this._markDirty();
+          this._schedule3DRebuild();
+        };
+        this.els.inspBody.querySelector('#me-sf-lint').onchange = (e) => {
+          this._pushUndo();
+          ent.lightIntensity = Number(Math.max(0.1, Math.min(4, Number(e.target.value) || 1)).toFixed(2));
+          this._markDirty();
+          this._schedule3DRebuild(true);
+        };
+      }
+      const applyBounds = () => {
+        this._markDirty();
+        this._renderInspector();
+        this.draw2D();
+        this._schedule3DRebuild(true);
+      };
+      this.els.inspBody.querySelector('#me-sf-cx').onchange = (e) => {
+        this._pushUndo();
+        const curW = ent.maxX - ent.minX;
+        const ncx = Math.max(b.minX + curW * 0.5, Math.min(b.maxX - curW * 0.5, Number(e.target.value) || 0));
+        ent.minX = Number((ncx - curW * 0.5).toFixed(2));
+        ent.maxX = Number((ncx + curW * 0.5).toFixed(2));
+        applyBounds();
+      };
+      this.els.inspBody.querySelector('#me-sf-cz').onchange = (e) => {
+        this._pushUndo();
+        const curD = ent.maxZ - ent.minZ;
+        const ncz = Math.max(b.minZ + curD * 0.5, Math.min(b.maxZ - curD * 0.5, Number(e.target.value) || 0));
+        ent.minZ = Number((ncz - curD * 0.5).toFixed(2));
+        ent.maxZ = Number((ncz + curD * 0.5).toFixed(2));
+        applyBounds();
+      };
+      this.els.inspBody.querySelector('#me-sf-w').onchange = (e) => {
+        this._pushUndo();
+        const nw = Math.max(0.4, Math.min(b.width, Number(e.target.value) || sw));
+        const maxX = Math.min(b.maxX, Number((ent.minX + nw).toFixed(2)));
+        ent.maxX = maxX;
+        ent.minX = Number(Math.max(b.minX, maxX - nw).toFixed(2));
+        applyBounds();
+      };
+      this.els.inspBody.querySelector('#me-sf-d').onchange = (e) => {
+        this._pushUndo();
+        const nd = Math.max(0.4, Math.min(b.depth, Number(e.target.value) || sd));
+        const maxZ = Math.min(b.maxZ, Number((ent.minZ + nd).toFixed(2)));
+        ent.maxZ = maxZ;
+        ent.minZ = Number(Math.max(b.minZ, maxZ - nd).toFixed(2));
+        applyBounds();
+      };
+      this.els.inspBody.querySelector('#me-sf-minx').onchange = (e) => {
+        this._pushUndo();
+        const next = applyRectHandleResize(ent, 'w', Number(e.target.value), 0, b, 0.4);
+        ent.minX = next.minX;
+        ent.maxX = next.maxX;
+        applyBounds();
+      };
+      this.els.inspBody.querySelector('#me-sf-maxx').onchange = (e) => {
+        this._pushUndo();
+        const next = applyRectHandleResize(ent, 'e', Number(e.target.value), 0, b, 0.4);
+        ent.minX = next.minX;
+        ent.maxX = next.maxX;
+        applyBounds();
+      };
+      this.els.inspBody.querySelector('#me-sf-minz').onchange = (e) => {
+        this._pushUndo();
+        const next = applyRectHandleResize(ent, 'n', 0, Number(e.target.value), b, 0.4);
+        ent.minZ = next.minZ;
+        ent.maxZ = next.maxZ;
+        applyBounds();
+      };
+      this.els.inspBody.querySelector('#me-sf-maxz').onchange = (e) => {
+        this._pushUndo();
+        const next = applyRectHandleResize(ent, 's', 0, Number(e.target.value), b, 0.4);
+        ent.minZ = next.minZ;
+        ent.maxZ = next.maxZ;
+        applyBounds();
+      };
     }
 
     this.els.inspBody.querySelector('#me-insp-copy')?.addEventListener('click', () => this.copySelection());
@@ -3589,18 +4642,12 @@ export class MapEditor {
     ctx.fillRect(bx1, bz1, bx2 - bx1, bz2 - bz1);
 
     if (this.underlay.img) {
-      const iw = Math.max(1, this.underlay.img.width);
-      const ih = Math.max(1, this.underlay.img.height);
-      const mapPxW = bx2 - bx1;
-      const mapPxH = bz2 - bz1;
-      const fitRatio = Math.min(mapPxW / iw, mapPxH / ih) * this.underlay.scale;
-      const targetW = iw * fitRatio;
-      const targetH = ih * fitRatio;
-      const cx = (bx1 + bx2) / 2;
-      const cz = (bz1 + bz2) / 2;
+      const ur = this._getUnderlayRect();
+      const [ux1, uz1] = this._worldToScreen(ur.minX, ur.minZ);
+      const [ux2, uz2] = this._worldToScreen(ur.maxX, ur.maxZ);
       ctx.save();
       ctx.globalAlpha = this.underlay.opacity;
-      ctx.drawImage(this.underlay.img, cx - targetW / 2, cz - targetH / 2, targetW, targetH);
+      ctx.drawImage(this.underlay.img, ux1, uz1, ux2 - ux1, uz2 - uz1);
       ctx.restore();
     }
 
@@ -3773,25 +4820,88 @@ export class MapEditor {
         ctx.fillText(`${z.outdoor ? '☀️ ' : ''}${z.code || ''} ${z.shortName || ''}`.trim(), lx, ly);
       }
 
-      if (isSel && this.selected?.kind === 'zone') {
-        if (Array.isArray(z.points) && z.points.length >= 3) {
-          for (const [hx, hz] of screenPts) {
-            ctx.fillStyle = '#facc15';
-            ctx.beginPath();
-            ctx.arc(hx, hz, 6, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-          }
-        } else {
-          const [hx, hz] = this._worldToScreen(z.x + z.w / 2, z.z + z.d / 2);
+      if (isSel && this.selected?.kind === 'zone' && Array.isArray(z.points) && z.points.length >= 3) {
+        for (const [hx, hz] of screenPts) {
           ctx.fillStyle = '#facc15';
           ctx.beginPath();
           ctx.arc(hx, hz, 6, 0, Math.PI * 2);
           ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
         }
       }
+    }
+
+    const surfaces = Array.isArray(this.mapData.surfaces) ? this.mapData.surfaces : [];
+    const drawSurfaceLayer = (kindFilter, modeFilter) => {
+      for (const sf of surfaces) {
+        if (clampFloor(sf.floor ?? 0) !== curFl) continue;
+        if (sf.kind !== kindFilter || sf.mode !== modeFilter) continue;
+        if (!isBoxInViewport2D(sf.minX, sf.maxX, sf.minZ, sf.maxZ, cullMinX, cullMaxX, cullMinZ, cullMaxZ)) {
+          continue;
+        }
+        const [sx1, sz1] = this._worldToScreen(sf.minX, sf.minZ);
+        const [sx2, sz2] = this._worldToScreen(sf.maxX, sf.maxZ);
+        const rw = sx2 - sx1;
+        const rd = sz2 - sz1;
+        const isSel = (this.selected?.kind === 'surface' && this.selected.id === sf.id) || this._isMultiSelected('surface', sf.id);
+        ctx.save();
+        if (sf.kind === 'floor' && sf.mode === 'add') {
+          ctx.fillStyle = `${sf.color || '#cbd5e1'}${isSel ? '55' : '38'}`;
+          ctx.fillRect(sx1, sz1, rw, rd);
+          ctx.strokeStyle = isSel ? '#facc15' : sf.color || '#94a3b8';
+          ctx.lineWidth = isSel ? 2.4 : 1.4;
+          ctx.strokeRect(sx1, sz1, rw, rd);
+        } else if (sf.kind === 'floor' && sf.mode === 'cut') {
+          ctx.fillStyle = isSel ? 'rgba(245, 158, 11, 0.24)' : 'rgba(245, 158, 11, 0.14)';
+          ctx.fillRect(sx1, sz1, rw, rd);
+          ctx.strokeStyle = isSel ? '#facc15' : '#f59e0b';
+          ctx.lineWidth = isSel ? 2.4 : 1.6;
+          ctx.setLineDash([6, 4]);
+          ctx.strokeRect(sx1, sz1, rw, rd);
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.moveTo(sx1, sz1);
+          ctx.lineTo(sx2, sz2);
+          ctx.moveTo(sx2, sz1);
+          ctx.lineTo(sx1, sz2);
+          ctx.stroke();
+        } else if (sf.kind === 'ceiling' && sf.mode === 'add') {
+          ctx.fillStyle = isSel ? 'rgba(167, 139, 250, 0.28)' : 'rgba(129, 140, 248, 0.16)';
+          ctx.fillRect(sx1, sz1, rw, rd);
+          ctx.strokeStyle = isSel ? '#facc15' : '#a78bfa';
+          ctx.lineWidth = isSel ? 2.4 : 1.5;
+          ctx.setLineDash([8, 4]);
+          ctx.strokeRect(sx1, sz1, rw, rd);
+          ctx.setLineDash([]);
+        } else {
+          ctx.fillStyle = isSel ? 'rgba(56, 189, 248, 0.22)' : 'rgba(56, 189, 248, 0.1)';
+          ctx.fillRect(sx1, sz1, rw, rd);
+          ctx.strokeStyle = isSel ? '#facc15' : '#38bdf8';
+          ctx.lineWidth = isSel ? 2.4 : 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(sx1, sz1, rw, rd);
+          ctx.setLineDash([]);
+        }
+        if (isSel || (rw >= 40 && rd >= 18)) {
+          ctx.fillStyle = sf.kind === 'ceiling' ? '#ddd6fe' : sf.mode === 'cut' ? '#fde68a' : '#f8fafc';
+          ctx.font = 'bold 11px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const prefix = sf.kind === 'ceiling' ? (sf.mode === 'cut' ? '☀️ ' : sf.lighting && sf.lighting !== 'none' ? '☁️💡 ' : '☁️ ') : sf.mode === 'cut' ? '🕳️ ' : '🟫 ';
+          ctx.fillText(`${prefix}${sf.name || ''}`.slice(0, 26), (sx1 + sx2) * 0.5, (sz1 + sz2) * 0.5);
+        }
+        ctx.restore();
+      }
+    };
+    if (this.surfaceLayerMode !== 'ceiling') {
+      drawSurfaceLayer('floor', 'add');
+      drawSurfaceLayer('floor', 'cut');
+    }
+    if (this.surfaceLayerMode !== 'floor') {
+      drawSurfaceLayer('ceiling', 'add');
+      drawSurfaceLayer('ceiling', 'cut');
     }
 
     const openings = this._getEffectiveOpeningsCached();
@@ -4040,7 +5150,7 @@ export class MapEditor {
       ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
       ctx.fillText(`${dist.toFixed(2)} m`, (sx1 + sx2) / 2, (sz1 + sz2) / 2 - 12);
-    } else if (this.dragState?.mode === 'draw_zone' || this.dragState?.mode === 'draw_room') {
+    } else if (this.dragState?.mode === 'draw_zone' || this.dragState?.mode === 'draw_room' || this.dragState?.mode === 'draw_surface') {
       const minX = Math.min(this.dragState.x1, this.dragState.x2);
       const maxX = Math.max(this.dragState.x1, this.dragState.x2);
       const minZ = Math.min(this.dragState.z1, this.dragState.z2);
@@ -4048,9 +5158,12 @@ export class MapEditor {
       const [rx1, rz1] = this._worldToScreen(minX, minZ);
       const [rx2, rz2] = this._worldToScreen(maxX, maxZ);
       const isRoom = this.dragState.mode === 'draw_room';
-      ctx.fillStyle = isRoom ? 'rgba(250, 204, 21, 0.16)' : 'rgba(56, 189, 248, 0.2)';
+      const isSurf = this.dragState.mode === 'draw_surface';
+      const sCat = isSurf && this.dragState.type ? getCatalogItem(this.dragState.type) : null;
+      const strokeCol = isRoom ? '#facc15' : sCat?.surfaceKind === 'ceiling' ? '#a78bfa' : sCat?.surfaceMode === 'cut' ? '#f59e0b' : '#38bdf8';
+      ctx.fillStyle = isRoom ? 'rgba(250, 204, 21, 0.16)' : sCat?.surfaceKind === 'ceiling' ? 'rgba(167, 139, 250, 0.22)' : 'rgba(56, 189, 248, 0.2)';
       ctx.fillRect(rx1, rz1, rx2 - rx1, rz2 - rz1);
-      ctx.strokeStyle = isRoom ? '#facc15' : '#38bdf8';
+      ctx.strokeStyle = strokeCol;
       ctx.lineWidth = isRoom ? 3.5 : 2;
       ctx.strokeRect(rx1, rz1, rx2 - rx1, rz2 - rz1);
       const rw = Math.abs(maxX - minX);
@@ -4062,7 +5175,7 @@ export class MapEditor {
       const tw = ctx.measureText(dimLabel).width + 16;
       ctx.fillStyle = 'rgba(7, 13, 25, 0.88)';
       ctx.fillRect(midX - tw * 0.5, midY - 12, tw, 24);
-      ctx.strokeStyle = isRoom ? '#facc15' : '#38bdf8';
+      ctx.strokeStyle = strokeCol;
       ctx.lineWidth = 1.2;
       ctx.strokeRect(midX - tw * 0.5, midY - 12, tw, 24);
       ctx.fillStyle = isRoom ? '#fde047' : '#e0f2fe';
@@ -4175,6 +5288,28 @@ export class MapEditor {
       }
     }
 
+    if (this.underlay.editing && this.underlay.img) {
+      const ur = this._getUnderlayRect();
+      this._drawRectSelectionOverlay(ctx, ur.minX, ur.maxX, ur.minZ, ur.maxZ, '#22d3ee');
+    } else if (this.selected?.kind === 'surface') {
+      const selSf = this._getSelectedEntity();
+      if (selSf && clampFloor(selSf.floor ?? 0) === curFl) {
+        this._drawRectSelectionOverlay(ctx, selSf.minX, selSf.maxX, selSf.minZ, selSf.maxZ, '#facc15');
+      }
+    } else if (this.selected?.kind === 'zone') {
+      const selZ = this._getSelectedEntity();
+      if (selZ && clampFloor(selZ.floor ?? 0) === curFl && !(Array.isArray(selZ.points) && selZ.points.length >= 3)) {
+        this._drawRectSelectionOverlay(
+          ctx,
+          selZ.x - selZ.w * 0.5,
+          selZ.x + selZ.w * 0.5,
+          selZ.z - selZ.d * 0.5,
+          selZ.z + selZ.d * 0.5,
+          '#facc15'
+        );
+      }
+    }
+
     this.lastDrawStats.drawnWalls = drawnWalls;
     this.lastDrawStats.drawnZones = drawnZones;
     this.lastDrawStats.drawnObjects = drawnObjects;
@@ -4203,7 +5338,8 @@ export class MapEditor {
       ctx.restore();
     }
 
-    this.els.countsReadout.textContent = `${formatFloorShortLabel(this.activeFloor)} : ${drawnWalls}/${this.mapData.walls.length} murs • ${drawnZones}/${this.mapData.zones.length} zones • ${drawnObjects}/${this.mapData.objects.length} objets • ${b.width}×${b.depth}m`;
+    const sfCount = (this.mapData.surfaces || []).filter((s) => clampFloor(s.floor ?? 0) === curFl).length;
+    this.els.countsReadout.textContent = `${formatFloorShortLabel(this.activeFloor)} : ${drawnWalls}/${this.mapData.walls.length} murs • ${drawnZones}/${this.mapData.zones.length} zones • ${sfCount} surf. • ${drawnObjects}/${this.mapData.objects.length} objets • ${b.width}×${b.depth}m`;
     this._drawMiniMap2D(visMinX, visMaxX, visMinZ, visMaxZ);
   }
 
@@ -4278,6 +5414,13 @@ export class MapEditor {
     mctx.strokeRect(bx1, by1, bx2 - bx1, by2 - by1);
 
     const curFl = this.activeFloor;
+    for (const sf of this.mapData.surfaces || []) {
+      if (clampFloor(sf.floor ?? 0) !== curFl) continue;
+      const [sx1, sy1] = toMini(sf.minX, sf.minZ);
+      const [sx2, sy2] = toMini(sf.maxX, sf.maxZ);
+      mctx.fillStyle = sf.kind === 'ceiling' ? 'rgba(167, 139, 250, 0.25)' : sf.mode === 'cut' ? 'rgba(245, 158, 11, 0.3)' : `${sf.color || '#cbd5e1'}55`;
+      mctx.fillRect(sx1, sy1, Math.max(1.5, sx2 - sx1), Math.max(1.5, sy2 - sy1));
+    }
     for (const z of this.mapData.zones || []) {
       if (clampFloor(z.floor ?? 0) !== curFl) continue;
       const [zx1, zy1] = toMini(z.x - (z.w || 4) * 0.5, z.z - (z.d || 4) * 0.5);
@@ -4425,7 +5568,7 @@ export class MapEditor {
     scene.add(dir);
 
     const camera = new THREE.PerspectiveCamera(56, 1, 0.1, 320);
-    const lab = buildLabWorld(scene, this.mapData, { skipCombatFallback: false });
+    const lab = buildLabWorld(scene, this.mapData, { skipCombatFallback: false, skipMeshCollision: true });
 
     this.three.renderer = renderer;
     this.three.scene = scene;
